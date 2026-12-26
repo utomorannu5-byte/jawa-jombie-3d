@@ -29,7 +29,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
   root.innerHTML = `
     <div class="hurt-vignette" data-role="hurt" aria-hidden="true"></div>
     <div class="hud-panel">
-      <div class="hud-title">DUNGEON ESCAPE</div>
+      <div class="hud-title">JAWA JOMBIE 3D</div>
       <div class="hud-row"><span>Nyawa</span><strong data-role="hp">100 / 100</strong></div>
       <div class="hp-bar"><div class="hp-fill" data-role="hp-fill"></div></div>
       <div class="hud-row"><span>Amunisi</span><strong data-role="ammo">10 / 40</strong></div>
@@ -44,7 +44,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
     <div class="toast" data-role="toast" hidden></div>
     <div class="overlay" data-role="overlay">
       <div class="overlay-card">
-        <h1 data-role="ov-title">Dungeon Escape</h1>
+        <h1 data-role="ov-title">Jawa Jombie 3D</h1>
         <p class="overlay-sub" data-role="ov-sub">Kamu terperangkap di labirin bawah tanah. Cari kunci, lalu buka pintu keluar.</p>
         <p class="overlay-cta" data-role="cta">Klik di mana saja untuk mulai</p>
         <div class="result" data-role="result" hidden>
@@ -148,7 +148,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
           result.hidden = false;
           fillResult(state);
         } else {
-          setText(title, 'Dungeon Escape');
+          setText(title, 'Jawa Jombie 3D');
           setText(
             sub,
             'Kamu terperangkap di labirin bawah tanah bersama kawanan zombie. Cari kunci, lalu buka pintu keluar.',
