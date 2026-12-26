@@ -1,0 +1,157 @@
+import type { InputState } from './types';
+
+const MOVEMENT_KEYS = new Set([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+]);
+
+export class GameInput {
+  private readonly pressed = new Set<string>();
+  private lookDX = 0;
+  private lookDY = 0;
+  private shootRequested = false;
+  private interactRequested = false;
+  private meleeRequested = false;
+  private toggleMapRequested = false;
+  private locked = false;
+
+  constructor(private readonly element: HTMLElement) {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    document.addEventListener('mousemove', this.onMouseMove);
+    document.addEventListener('mousedown', this.onMouseDown);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    element.addEventListener('contextmenu', this.onContextMenu);
+  }
+
+  private onKeyDown = (event: KeyboardEvent): void => {
+    if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
+    if (event.repeat) return;
+    this.pressed.add(event.code);
+    if (this.locked && event.code === 'KeyE') {
+      this.interactRequested = true;
+    }
+    if (this.locked && event.code === 'KeyF') {
+      this.meleeRequested = true;
+    }
+    if (this.locked && event.code === 'KeyM') {
+      this.toggleMapRequested = true;
+    }
+  };
+
+  private onKeyUp = (event: KeyboardEvent): void => {
+    this.pressed.delete(event.code);
+  };
+
+  private onBlur = (): void => {
+    this.pressed.clear();
+  };
+
+  private onMouseMove = (event: MouseEvent): void => {
+    if (!this.locked) return;
+    this.lookDX += event.movementX;
+    this.lookDY += event.movementY;
+  };
+
+  private onMouseDown = (event: MouseEvent): void => {
+    if (!this.locked || event.button !== 0) return;
+    this.shootRequested = true;
+  };
+
+  private onContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+  };
+
+  private onPointerLockChange = (): void => {
+    this.locked = document.pointerLockElement === this.element;
+    if (!this.locked) {
+      this.pressed.clear();
+      this.lookDX = 0;
+      this.lookDY = 0;
+      this.shootRequested = false;
+      this.interactRequested = false;
+      this.meleeRequested = false;
+      this.toggleMapRequested = false;
+    }
+  };
+
+  public requestPointerLock(): void {
+    if (this.locked) return;
+    try {
+      const result = this.element.requestPointerLock() as unknown;
+      if (result instanceof Promise) {
+        result.catch(() => {
+          /* browser menolak pointer lock; pemain bisa klik lagi */
+        });
+      }
+    } catch {
+      /* abaikan */
+    }
+  }
+
+  public isPointerLocked(): boolean {
+    return this.locked;
+  }
+
+  public read(): InputState {
+    if (!this.locked) {
+      return {
+        forward: false,
+        backward: false,
+        left: false,
+        right: false,
+        lookDX: 0,
+        lookDY: 0,
+        shoot: false,
+        interact: false,
+        melee: false,
+        toggleMap: false,
+        pointerLocked: false,
+      };
+    }
+
+    const lookDX = this.lookDX;
+    const lookDY = this.lookDY;
+    const shoot = this.shootRequested;
+    const interact = this.interactRequested;
+    const melee = this.meleeRequested;
+    const toggleMap = this.toggleMapRequested;
+    this.lookDX = 0;
+    this.lookDY = 0;
+    this.shootRequested = false;
+    this.interactRequested = false;
+    this.meleeRequested = false;
+    this.toggleMapRequested = false;
+
+    return {
+      forward: this.pressed.has('KeyW') || this.pressed.has('ArrowUp'),
+      backward: this.pressed.has('KeyS') || this.pressed.has('ArrowDown'),
+      left: this.pressed.has('KeyA') || this.pressed.has('ArrowLeft'),
+      right: this.pressed.has('KeyD') || this.pressed.has('ArrowRight'),
+      lookDX,
+      lookDY,
+      shoot,
+      interact,
+      melee,
+      toggleMap,
+      pointerLocked: true,
+    };
+  }
+
+  public dispose(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    document.removeEventListener('mousemove', this.onMouseMove);
+    document.removeEventListener('mousedown', this.onMouseDown);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    this.element.removeEventListener('contextmenu', this.onContextMenu);
+  }
+}
