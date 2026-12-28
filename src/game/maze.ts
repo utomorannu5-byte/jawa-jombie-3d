@@ -35,7 +35,7 @@ export interface DeadEndCell {
   wallDir: GridDir;
 }
 
-const CELL_DIRS: readonly GridDir[] = [
+export const CELL_DIRS: readonly GridDir[] = [
   { dx: 1, dz: 0 },
   { dx: -1, dz: 0 },
   { dx: 0, dz: 1 },

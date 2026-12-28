@@ -178,6 +178,8 @@ export class GameRenderer {
   private readonly dropVisuals = new Map<number, DropVisual>();
   private readonly knifeGroup: THREE.Group;
 
+  public reduceEffects = false;
+
   constructor(container: HTMLElement, state: SimState) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -1041,7 +1043,7 @@ export class GameRenderer {
       flashMat.rotation = (state.shotsFired * 2.399) % (Math.PI * 2);
       flashMat.opacity = 0.95;
     }
-    this.muzzleLight.intensity = flashActive ? 18 : 0;
+    this.muzzleLight.intensity = flashActive ? (this.reduceEffects ? 4 : 18) : 0;
 
     // Pisau (F): slash dari kiri bawah ke kanan.
     const knifeActive = state.status === 'playing' && state.meleeAnim > 0;
@@ -1210,7 +1212,7 @@ export class GameRenderer {
   public syncAndRender(state: SimState): void {
     const time = performance.now() / 1000;
     const bob = state.playerMoving ? Math.sin(state.bobPhase) * 0.035 : 0;
-    const shake = Math.max(0, state.screenShake);
+    const shake = this.reduceEffects ? 0 : Math.max(0, state.screenShake);
     const shakeX = shake > 0 ? Math.sin(time * 63) * 0.022 * shake : 0;
     const shakeY = shake > 0 ? Math.cos(time * 71) * 0.016 * shake : 0;
     const shakeRoll = shake > 0 ? Math.sin(time * 57) * 0.035 * shake : 0;
@@ -1252,6 +1254,7 @@ export class GameRenderer {
     });
     this.glowTexture.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }

@@ -11,6 +11,8 @@ Game shooter escape dungeon 3D orang pertama (FPS) yang dibuat dengan **Three.js
   - Pisau (`F`): 10 damage, jangkauan 1.9 m, sudut ±60°, cooldown 0.6 detik, tanpa amunisi.
   - Efek tracer, muzzle flash, impact darah/percikan/asam, hitmarker, dan recoil.
 - **5 jenis zombie** dengan AI dan perilaku berbeda (lihat tabel di bawah).
+- **Kesulitan**: tiga tingkat (Mudah, Normal, Sulit) yang mengubah jumlah zombie, pengali damage, dan amunisi awal.
+- **Pengaturan**: volume, sensitivitas mouse, opsi pengurangan guncangan/kilatan, serta rekor waktu tercepat per kesulitan; tersimpan di `localStorage` browser.
 - **Survival**: HP pemain 100, i-frame 0.6 detik setelah kena serangan, knockback, layar bergetar, dan vignette merah.
 - **Item**:
   - 9 kotak amunisi (masing-masing +5 peluru; amunisi awal 10, maksimal 40).
@@ -18,7 +20,7 @@ Game shooter escape dungeon 3D orang pertama (FPS) yang dibuat dengan **Three.js
   - **Peta Tua** yang membuka minimap.
   - Drop amunisi dari zombie: peluang 60%, berisi 1–2 peluru.
 - **Minimap**: tersembunyi sampai Peta Tua ditemukan. Tampil north-up, menandai jejak lorong yang sudah dikunjungi, posisi pemain, dan pintu keluar hanya setelah kunci dibawa. Tekan `M` untuk memperbesar (200 px → 380 px).
-- **HUD & overlay**: bar HP, amunisi, kunci, jumlah zombie terbunuh, waktu, petunjuk interaksi, toast, overlay menang, dan overlay kalah dengan statistik permainan.
+- **HUD & overlay**: bar HP, amunisi, kunci, jumlah zombie terbunuh, waktu, petunjuk interaksi, toast, overlay jeda dengan pengaturan, serta overlay menang/kalah dengan statistik dan rekor waktu. Restart dilakukan di dalam halaman tanpa memuat ulang.
 - **Audio prosedural**: efek suara WebAudio untuk tembakan, pisau, kena pukul, zombie, erangan, ludah asam, item, pintu, kemenangan, dan kekalahan.
 
 ## Teknologi
@@ -72,15 +74,27 @@ Buka **http://127.0.0.1:5173/**, lalu klik di mana saja pada layar untuk mulai b
 | `M` | Memperbesar / mengecilkan peta |
 | `Esc` | Melepas pointer lock (jeda) |
 
-Setelah menang atau kalah, klik overlay untuk mengulang permainan (saat ini restart dilakukan dengan memuat ulang halaman).
+Saat jeda (`Esc`) atau setelah menang/kalah, overlay menampilkan panel pengaturan: kesulitan, volume, sensitivitas mouse, opsi kurangi guncangan/kilatan, dan tombol **Mulai baru**. Mengganti kesulitan langsung memulai permainan baru. Setelah menang atau kalah, klik overlay (atau tombol **Mulai baru**) untuk mengulang permainan tanpa memuat ulang halaman.
 
 ## Alur Permainan
 
-1. Kamu mulai di salah satu sel labirin dengan 10 peluru dan HP 100.
-2. Cari **kunci** di sel buntu yang jauh dari titik awal, sambil menghadapi 5 zombie yang tersebar di labirin.
+1. Kamu mulai di salah satu sel labirin dengan HP 100 dan amunisi awal sesuai kesulitan (16 / 10 / 8 peluru).
+2. Cari **kunci** di sel buntu yang jauh dari titik awal, sambil menghadapi 3–7 zombie yang tersebar di labirin.
 3. **Peta Tua** berada di sel buntu acak yang cukup jauh dari titik awal; mengambilnya mengaktifkan minimap.
 4. Buka **pintu keluar** di sel buntu terjauh dengan menekan `E` saat membawa kunci. Tidak semua zombie harus dibunuh untuk menang.
 5. Jika HP mencapai 0, permainan berakhir dengan layar **Kamu Gugur**.
+
+## Kesulitan & Pengaturan
+
+| Kesulitan | Jumlah zombie | Pengali damage | Amunisi awal |
+| --- | --- | --- | --- |
+| **Mudah** | 3 | 0.6× | 16 |
+| **Normal** (default) | 5 | 1× | 10 |
+| **Sulit** | 7 | 1.4× | 8 |
+
+- Pengali damage berlaku untuk serangan jarak dekat zombie dan proyektil Spitter.
+- Pada kesulitan Sulit, 7 zombie dibentuk dengan mengulang tipe Walker dan Runner.
+- Pengaturan dan rekor waktu tercepat per kesulitan disimpan di `localStorage` dengan kunci `jawa-jombie-settings`.
 
 ## Jenis Zombie
 
@@ -109,23 +123,31 @@ Setelah menang atau kalah, klik overlay untuk mengulang permainan (saat ini rest
 ├── tsconfig.json
 ├── AGENTS.md                   # Panduan singkat untuk kontributor/AI agent
 └── src
-    ├── main.ts                 # Bootstrap, game loop, pointer lock, drain input & audio
+    ├── main.ts                 # Bootstrap, game loop, pointer lock, restart in-page, audio
+    ├── settings.ts             # Simpan/muat pengaturan & rekor waktu di localStorage
     ├── game
     │   ├── types.ts            # Semua tipe & interface state permainan
     │   ├── maze.ts             # Generator labirin, RNG, BFS jarak, line-of-sight, raycast
-    │   ├── simulation.ts       # Logika permainan murni (tanpa DOM)
+    │   ├── simulation.ts       # State awal, applyLook, dan satu langkah simulasi
+    │   ├── config.ts           # Konstanta gameplay, DIFFICULTIES, data zombie
+    │   ├── level.ts            # Penempatan item & spawn zombie
+    │   ├── combat.ts           # Tembak, pisau, damage, knockback
+    │   ├── zombies.ts          # AI dan gerak zombie
+    │   ├── world.ts            # Proyektil, pickup, pintu, efek
+    │   ├── toast.ts            # Pesan singkat
     │   ├── input.ts            # Keyboard, mouse, pointer lock
     │   ├── audio.ts            # Efek suara WebAudio prosedural
     │   └── renderer.ts         # Scene Three.js, dungeon, zombie, item, efek, senjata
     └── ui
-        ├── hud.ts              # HUD, overlay menang/kalah, toast, hitmarker
+        ├── hud.ts              # HUD, overlay jeda/menang/kalah, pengaturan, toast, hitmarker
         └── minimap.ts          # Minimap "Peta Tua" berbasis Canvas 2D
 ```
 
 ## Arsitektur Singkat
 
-- **Simulasi bebas DOM** — `src/game/simulation.ts` tidak mengimpor `three` maupun API browser, sehingga bisa diuji langsung di Node.js.
+- **Simulasi bebas DOM** — `src/game/` (`simulation.ts`, `config.ts`, `level.ts`, `combat.ts`, `zombies.ts`, `world.ts`, `toast.ts`) tidak mengimpor `three` maupun API browser, sehingga logika permainan bisa diuji langsung di Node.js. `src/settings.ts` terpisah karena memakai `localStorage`.
 - **Fixed timestep 60 Hz** — `main.ts` mengakumulasi delta waktu dan memanggil `stepSimulation` dengan `FIXED_DT = 1/60`.
+- **Restart in-page** — `newGame()` di `main.ts` membuang renderer lama, membuat state baru sesuai kesulitan, mereset input/HUD, lalu meminta pointer lock lagi.
 - **Input sekali tekan** — tembakan, interaksi, dan tebasan pisau ditahan sampai diproses satu sub-step fisika; `M` diproses per frame oleh HUD.
 - **Event suara** — simulasi hanya mendorong nama suara ke `state.soundEvents`; `main.ts` meneruskannya ke `GameAudio`.
 - **Renderer membaca state** — zombie, proyektil, drop, dan efek disinkronkan setiap frame dari `SimState`; visual dinamis dibersihkan saat entitasnya hilang dari state.
@@ -135,5 +157,6 @@ Setelah menang atau kalah, klik overlay untuk mengulang permainan (saat ini rest
 
 - Folder `node_modules/` dan `dist/` tidak di-commit (lihat `.gitignore`).
 - Stage 1 (labirin/FPS), Stage 2 (menembak, item, pintu, HUD, audio), minimap, dan Stage 3 (zombie, tempur, survival) sudah selesai.
-- Restart permainan saat ini menggunakan `window.location.reload()`.
+- Logika simulasi dipecah menjadi modul-modul kecil di `src/game/`; `simulation.ts` mengekspor ulang konstanta dari `config.ts` untuk kompatibilitas.
+- Restart, kesulitan, pengaturan, dan rekor waktu berjalan di dalam halaman tanpa reload.
 - Build produksi dapat menampilkan peringatan ukuran chunk di atas 500 kB karena menyertakan Three.js; ini normal.

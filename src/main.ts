@@ -2,6 +2,7 @@ import { GameAudio } from './game/audio';
 import { GameInput } from './game/input';
 import { GameRenderer } from './game/renderer';
 import { applyLook, createInitialState, FIXED_DT, stepSimulation } from './game/simulation';
+import { loadSettings, saveSettings } from './settings';
 import { createHud } from './ui/hud';
 
 const container = document.getElementById('app');
@@ -10,17 +11,44 @@ if (!container || !hud) {
   throw new Error('Elemen #app atau #hud tidak ditemukan');
 }
 
-const state = createInitialState();
-const gameRenderer = new GameRenderer(container, state);
-const input = new GameInput(gameRenderer.domElement);
+const app = container;
+const settings = loadSettings();
+const newState = () => createInitialState(undefined, settings.difficulty);
+let state = newState();
+let gameRenderer = new GameRenderer(app, state);
+gameRenderer.reduceEffects = settings.reduceEffects;
+const input = new GameInput(app);
 const audio = new GameAudio();
+audio.setVolume(settings.volume);
+
+function newGame(): void {
+  gameRenderer.dispose();
+  state = newState();
+  gameRenderer = new GameRenderer(app, state);
+  gameRenderer.reduceEffects = settings.reduceEffects;
+  accumulator = 0;
+  pendingShoot = pendingInteract = pendingMelee = pendingToggleMap = false;
+  hudController.reset();
+}
+
 const hudController = createHud(hud, {
   onStart: () => {
     audio.resume();
     input.requestPointerLock();
   },
-  onRestart: () => window.location.reload(),
-});
+  onRestart: () => {
+    newGame();
+    audio.resume();
+    input.requestPointerLock();
+  },
+  onSettings: (patch) => {
+    Object.assign(settings, patch);
+    saveSettings(settings);
+    audio.setVolume(settings.volume);
+    gameRenderer.reduceEffects = settings.reduceEffects;
+    if (patch.difficulty) newGame();
+  },
+}, settings);
 
 let lastTime = performance.now();
 let accumulator = 0;
@@ -42,6 +70,8 @@ function frame(now: number): void {
   pendingInteract = pendingInteract || currentInput.interact;
   pendingMelee = pendingMelee || currentInput.melee;
   pendingToggleMap = pendingToggleMap || currentInput.toggleMap;
+  currentInput.lookDX *= settings.sensitivity;
+  currentInput.lookDY *= settings.sensitivity;
   applyLook(state, currentInput);
 
   while (accumulator >= FIXED_DT) {
@@ -62,6 +92,12 @@ function frame(now: number): void {
 
   const toggleMapNow = pendingToggleMap;
   pendingToggleMap = false;
+
+  const best = settings.best[settings.difficulty];
+  if (state.status === 'won' && (best === undefined || state.elapsed < best)) {
+    settings.best[settings.difficulty] = state.elapsed;
+    saveSettings(settings);
+  }
 
   if (state.soundEvents.length > 0) {
     for (const sound of state.soundEvents) audio.play(sound);

@@ -3,7 +3,14 @@ import type { SoundName } from './types';
 /** Efek suara sederhana dengan WebAudio (tanpa file aset). */
 export class GameAudio {
   private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private volume = 1;
   private noiseBuffer: AudioBuffer | null = null;
+
+  public setVolume(volume: number): void {
+    this.volume = volume;
+    if (this.master) this.master.gain.value = volume;
+  }
 
   public resume(): void {
     if (!this.ctx) {
@@ -16,6 +23,9 @@ export class GameAudio {
       } catch {
         return;
       }
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -53,7 +63,7 @@ export class GameAudio {
     gain.gain.setValueAtTime(0.0001, t0);
     gain.gain.exponentialRampToValueAtTime(volume, t0 + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(this.master ?? ctx.destination);
     osc.start(t0);
     osc.stop(t0 + duration + 0.02);
   }
@@ -75,7 +85,7 @@ export class GameAudio {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(volume, t0);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-    source.connect(filter).connect(gain).connect(ctx.destination);
+    source.connect(filter).connect(gain).connect(this.master ?? ctx.destination);
     source.start(t0);
     source.stop(t0 + duration + 0.02);
   }

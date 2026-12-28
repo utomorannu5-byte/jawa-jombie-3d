@@ -4,15 +4,16 @@ Panduan kerja untuk AI coding agent / kontributor di repo **Jawa Jombie 3D**.
 
 ## Ringkasan Proyek
 
-Game FPS escape dungeon berbasis browser: pemain menjelajahi labirin prosedural, mencari kunci untuk membuka pintu keluar, sambil bertahan dari 5 zombie. Dibangun dengan Three.js `^0.170`, TypeScript `^5.7` (strict), dan Vite `^6`. Tidak ada aset eksternal—seluruh tekstur, model, efek, dan suara dibuat secara prosedural. Bahasa UI dan komunikasi dengan pemilik proyek adalah **Indonesia**.
+Game FPS escape dungeon berbasis browser: pemain menjelajahi labirin prosedural, mencari kunci untuk membuka pintu keluar, sambil bertahan dari 3–7 zombie sesuai tingkat kesulitan. Dibangun dengan Three.js `^0.170`, TypeScript `^5.7` (strict), dan Vite `^6`. Tidak ada aset eksternal—seluruh tekstur, model, efek, dan suara dibuat secara prosedural. Bahasa UI dan komunikasi dengan pemilik proyek adalah **Indonesia**.
 
 ## Status Saat Ini
 
 - **Stage 1** (labirin prosedural, FPS, collision, pencahayaan) — selesai.
 - **Stage 2** (menembak, kotak amunisi, kunci, pintu keluar, HUD, SFX) — selesai.
 - **Minimap "Peta Tua"** (tersembunyi sampai item diambil, `M` memperbesar) — selesai.
-- **Stage 3** (5 zombie + AI, HP/damage, pisau `F`, drop amunisi, HUD tempur, overlay kalah) — selesai.
-- Restart permainan masih memakai `window.location.reload()`.
+- **Stage 3** (5 tipe zombie + AI, HP/damage, pisau `F`, drop amunisi, HUD tempur, overlay kalah) — selesai.
+- **Refactor & pengaturan**: logika simulasi dipecah ke beberapa modul; ditambah kesulitan Mudah/Normal/Sulit, panel pengaturan (volume, sensitivitas, kurangi efek), rekor waktu per kesulitan, dan restart in-page.
+- Restart permainan memakai `newGame()` di `main.ts` (membuang renderer lama lalu membuat state/renderer baru), bukan `window.location.reload()`.
 
 ## Perintah Penting
 
@@ -35,7 +36,7 @@ npm run build                     # typecheck + vite build -> dist/
 
 ## Aturan Arsitektur
 
-- **`src/game/simulation.ts` wajib bebas DOM**—jangan mengimpor `three`, memakai `document`, `window`, atau API browser lain di dalamnya. Ini menjaga logika game bisa diuji di Node.
+- **Logika simulasi (`simulation.ts`, `config.ts`, `level.ts`, `combat.ts`, `zombies.ts`, `world.ts`, `toast.ts`) wajib bebas DOM**—jangan mengimpor `three`, memakai `document`, `window`, atau API browser lain di dalamnya. Ini menjaga logika game bisa diuji di Node.
 - **`src/game/types.ts`** adalah sumber tipe bersama. Field state baru harus ditambahkan di interface dan diinisialisasi di `createInitialState`, lalu dikonsumsi oleh renderer/HUD.
 - **Alur frame (`src/main.ts`)**:
   - `input.read()` mengembalikan `InputState`.
@@ -45,29 +46,42 @@ npm run build                     # typecheck + vite build -> dist/
   - Saat status bukan `playing`, `main.ts` memanggil `document.exitPointerLock()`.
 - **Suara**: simulasi hanya mendorong nama suara ke `state.soundEvents`. `main.ts` menguras queue dan memanggil `GameAudio.play`. Jangan panggil audio atau DOM dari simulasi.
 - **Renderer (`src/game/renderer.ts`)**:
-  - Satu instance per halaman; scene, kamera, dan mesh statis dibuat di constructor.
+  - Satu instance aktif pada satu waktu; `newGame()` memanggil `dispose()` (termasuk `forceContextLoss()` dan menghapus canvas) lalu membuat `GameRenderer` baru. Scene, kamera, dan mesh statis dibuat di constructor.
   - Entitas dinamis (zombie, proyektil, drop) disinkronkan dari state ke `Map` berdasarkan `id` setiap frame. Saat entitas hilang dari state, panggil `destroyObject` untuk membersihkan geometry/material (jangan dispose `glowTexture` bersama).
   - Efek dampak memakai pool `MAX_IMPACTS = 16` dan warna sesuai `impact.kind` (`spark` / `blood` / `acid`).
+  - `reduceEffects` mematikan screen shake, mengecilkan muzzle light, dan meredam vignette.
   - Jangan menambah aset biner; gunakan geometri primitif, `CanvasTexture`, dan WebAudio.
 - **HUD (`src/ui/hud.ts` + `index.html`)**:
-  - `createHud(root, callbacks)` membangun ulang isi `#hud` lewat `innerHTML`, lalu `createMinimap(root)` menambahkan DOM minimap.
+  - `createHud(root, callbacks, settings)` membangun ulang isi `#hud` lewat `innerHTML`, lalu `createMinimap(root)` menambahkan DOM minimap.
   - Semua CSS HUD, overlay, dan minimap berada di `index.html` (tidak ada file CSS terpisah).
-  - Overlay tampil bila `!locked || state.status !== 'playing'`. Klik overlay memanggil `onStart` (meminta pointer lock) saat playing, atau `onRestart` (reload) saat menang/kalah.
-  - Impor konstanta dari `simulation.ts` (mis. `ZOMBIE_COUNT`) agar angka gameplay tidak terduplikasi.
+  - Overlay tampil bila `!locked || state.status !== 'playing'`. Saat tersembunyi, overlay diberi `inert` / `aria-hidden` dan fokus di dalamnya di-blur agar kontrol pengaturan tidak bisa terpicu lewat keyboard saat bermain.
+  - Klik overlay memanggil `onStart` (meminta pointer lock) saat playing, atau `onRestart` (newGame in-page) saat menang/kalah. Panel pengaturan memanggil `onSettings(patch)`; mengganti kesulitan memicu `newGame()`. Tombol "Mulai baru" memanggil `onRestart`.
+  - `settings` dimuat/disimpan oleh `src/settings.ts` (`localStorage`, kunci `jawa-jombie-settings`) dan divalidasi sebelum dipakai.
+  - Jangan hardcode jumlah zombie di HUD; gunakan `state.zombieCount` dan `state.zombiesKilled`. `ZOMBIE_COUNT` (5) hanya nilai lama untuk kesulitan normal; konstanta gameplay diimpor dari `config.ts` (di-re-export oleh `simulation.ts`).
 - **Tipe & gaya**: `strict`, `noUnusedLocals`, dan `noUnusedParameters` aktif. Tidak ada path alias. Ikuti gaya kode di sekitarnya: titik koma, indentasi 2 spasi, dan kutip tunggal.
 
 ## Konfigurasi Gameplay (jangan diubah tanpa persetujuan)
 
 - **Pemain**: HP 100, radius 0.4, kecepatan 4.6, tinggi mata 1.7, i-frame 0.6 dtk, knockback 0.3.
-- **Pistol**: cooldown 0.22 dtk; amunisi awal 10, maks 40; body 10, headshot 20.
+- **Pistol**: cooldown 0.22 dtk; amunisi maks 40; body 10, headshot 20; amunisi awal mengikuti kesulitan.
 - **Pisau (`F`)**: damage 10, jangkauan 1.9 m, sudut ±60°, cooldown 0.6 dtk, tanpa amunisi.
 - **Kotak amunisi**: 9 buah, +5 per kotak.
-- **Zombie** (`ZOMBIE_CONFIGS`): walker, runner, brute, spitter, crawler—satu tiap tipe, total 5.
-- **Spawn zombie**: 5 sel berbeda; utamakan jarak BFS ≥5 dari start; tidak pernah di sel start, pintu keluar, kunci, Peta Tua, atau kotak amunisi.
+- **Kesulitan** (`DIFFICULTIES` di `config.ts`):
+
+  | Kesulitan | Zombie | Pengali damage | Amunisi awal |
+  | --- | --- | --- | --- |
+  | Mudah | 3 | 0.6× | 16 |
+  | Normal (default) | 5 | 1× | 10 |
+  | Sulit | 7 | 1.4× | 8 |
+
+  `damageMul` mengalikan damage jarak dekat zombie (`zombie.damage`) dan damage proyektil Spitter (`SPITTER_DAMAGE * state.damageMul`). Kesulitan Sulit mengulang tipe Walker dan Runner karena hanya ada 5 tipe.
+- **Zombie** (`ZOMBIE_CONFIGS`): walker, runner, brute, spitter, crawler. Normal memakai satu tiap tipe; jumlah total mengikuti kesulitan.
+- **Spawn zombie**: sel berbeda sejumlah `zombieCount`; utamakan jarak BFS ≥5 dari start; tidak pernah di sel start, pintu keluar, kunci, Peta Tua, atau kotak amunisi.
 - **AI**: flow field BFS diperbarui tiap 0.35 dtk; deteksi lewat LOS ≤9 m atau mendengar tembakan ≤15 m; alert permanen; pemisahan sederhana antar-zombie.
-- **Spitter**: meludah tiap 2 dtk saat ada LOS dan jarak 3–11 m (proyektil 9.5 m/s, damage 12), mundur bila pemain <3 m.
+- **Spitter**: meludah tiap 2 dtk saat ada LOS dan jarak 3–11 m (proyektil 9.5 m/s, damage 12 × `damageMul`), mundur bila pemain <3 m.
 - **Drop amunisi**: peluang 60%, jumlah 1–2 peluru; pickup dibatasi `maxAmmo`.
 - **Kematian zombie**: animasi roboh 0.7 dtk lalu dihapus dari `state.zombies`; jumlah kematian disimpan di `zombiesKilled`.
+- **Pengaturan** (`src/settings.ts`): `difficulty`, `volume` (0–1), `sensitivity` (0.3–2.5), `reduceEffects`, dan `best` (waktu tercepat per kesulitan) disimpan di `localStorage`; nilai yang dimuat dinormalisasi/di-clamp. Rekor diperbarui di `main.ts` saat status `won`.
 - **Level**: pintu keluar di sel buntu terjauh dari start, kunci di sel buntu dengan skor jarak terbaik dari start + pintu, Peta Tua di sel buntu acak berjarak BFS ≥4 (fallback ke yang terjauh), kotak amunisi mengisi sel buntu tersisa lalu sel lain.
 
 ## Alur Verifikasi

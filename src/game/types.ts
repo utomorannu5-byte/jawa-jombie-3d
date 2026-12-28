@@ -185,6 +185,8 @@ export interface SimState {
 
   zombies: Zombie[];
   zombiesKilled: number;
+  zombieCount: number;
+  damageMul: number;
   projectiles: Projectile[];
   ammoDrops: AmmoDrop[];
   flowField: Int16Array;

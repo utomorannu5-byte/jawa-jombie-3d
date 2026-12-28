@@ -1,14 +1,17 @@
-import { ZOMBIE_COUNT } from '../game/simulation';
+import type { Difficulty } from '../game/config';
+import type { Settings } from '../settings';
 import type { SimState } from '../game/types';
 import { createMinimap } from './minimap';
 
 export interface HudCallbacks {
   onStart: () => void;
   onRestart: () => void;
+  onSettings: (patch: Partial<Settings>) => void;
 }
 
 export interface HudController {
   update(state: SimState, locked: boolean, toggleMap?: boolean): void;
+  reset(): void;
   dispose(): void;
 }
 
@@ -25,7 +28,10 @@ function setText(el: HTMLElement, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
 
-export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudController {
+// Cegah klik tembakan yang "kebablasan" langsung me-restart dan melewati layar hasil.
+const RESTART_DELAY_MS = 1000;
+
+export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: Settings): HudController {
   root.innerHTML = `
     <div class="hurt-vignette" data-role="hurt" aria-hidden="true"></div>
     <div class="hud-panel">
@@ -53,6 +59,16 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
           <div class="result-row"><span>Amunisi sisa</span><strong data-role="res-ammo">0</strong></div>
           <div class="result-row"><span>Kotak amunisi</span><strong data-role="res-boxes">0 / 0</strong></div>
           <div class="result-row"><span>Tembakan</span><strong data-role="res-shots">0</strong></div>
+        </div>
+        <div class="result-row"><span>Rekor tercepat</span><strong data-role="best">-</strong></div>
+        <div class="settings" data-role="settings">
+          <label>Kesulitan (ganti = mulai baru)
+            <select data-role="set-difficulty"><option value="easy">Mudah</option><option value="normal">Normal</option><option value="hard">Sulit</option></select>
+          </label>
+          <label>Volume <input type="range" min="0" max="1" step="0.05" data-role="set-volume"></label>
+          <label>Sensitivitas mouse <input type="range" min="0.3" max="2.5" step="0.1" data-role="set-sensitivity"></label>
+          <label>Kurangi guncangan &amp; kilatan <input type="checkbox" data-role="set-reduce"></label>
+          <button type="button" data-role="new-game">Mulai baru</button>
         </div>
         <div class="controls" data-role="controls">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Gerak</span>
@@ -98,13 +114,35 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
   const hitmarkerEl = q('hitmarker');
   const hurtEl = q('hurt');
 
+  const difficulty = q<HTMLSelectElement>('set-difficulty');
+  const volume = q<HTMLInputElement>('set-volume');
+  const sensitivity = q<HTMLInputElement>('set-sensitivity');
+  const reduce = q<HTMLInputElement>('set-reduce');
+  const bestEl = q('best');
+  difficulty.value = settings.difficulty;
+  volume.value = String(settings.volume);
+  sensitivity.value = String(settings.sensitivity);
+  reduce.checked = settings.reduceEffects;
+  // Klik di panel pengaturan tidak boleh memulai permainan.
+  q('settings').addEventListener('click', (event) => event.stopPropagation());
+  difficulty.addEventListener('change', () => callbacks.onSettings({ difficulty: difficulty.value as Difficulty }));
+  volume.addEventListener('input', () => callbacks.onSettings({ volume: Number(volume.value) }));
+  sensitivity.addEventListener('input', () => callbacks.onSettings({ sensitivity: Number(sensitivity.value) }));
+  reduce.addEventListener('change', () => callbacks.onSettings({ reduceEffects: reduce.checked }));
+  q('new-game').addEventListener('click', () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    callbacks.onRestart();
+  });
+
   let started = false;
   let currentStatus: SimState['status'] = 'playing';
+
+  let endedAt = 0;
 
   const onOverlayClick = (): void => {
     if (currentStatus === 'playing') {
       callbacks.onStart();
-    } else {
+    } else if (performance.now() - endedAt >= RESTART_DELAY_MS) {
       callbacks.onRestart();
     }
   };
@@ -112,7 +150,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
 
   const fillResult = (state: SimState): void => {
     setText(resTime, formatTime(state.elapsed));
-    setText(resKills, `${state.zombiesKilled} / ${ZOMBIE_COUNT}`);
+    setText(resKills, `${state.zombiesKilled} / ${state.zombieCount}`);
     setText(resAmmo, `${state.ammo} peluru`);
     setText(resBoxes, `${state.ammoBoxesCollected} / ${state.ammoBoxes.length}`);
     setText(resShots, `${state.shotsFired}`);
@@ -124,15 +162,26 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
       minimap.update(state);
 
       if (locked) started = true;
+      if (currentStatus === 'playing' && state.status !== 'playing') endedAt = performance.now();
       currentStatus = state.status;
 
       const playing = state.status === 'playing';
-      root.classList.toggle('locked', locked && playing);
-      overlay.classList.toggle('hidden', locked && playing);
+      const hideOverlay = locked && playing;
+      root.classList.toggle('locked', hideOverlay);
+      overlay.classList.toggle('hidden', hideOverlay);
+      // Overlay transparan tetap punya kontrol form; inert mencegah fokus keyboard
+      // (Tab/Space/Enter) menyentuh pengaturan atau tombol restart saat bermain.
+      overlay.inert = hideOverlay;
+      overlay.setAttribute('aria-hidden', hideOverlay ? 'true' : 'false');
+      if (hideOverlay && document.activeElement instanceof HTMLElement && overlay.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       overlay.classList.toggle('win', state.status === 'won');
       overlay.classList.toggle('lose', state.status === 'lost');
 
       if (!locked || !playing) {
+        const best = settings.best[settings.difficulty];
+        setText(bestEl, best === undefined ? '-' : formatTime(best));
         if (state.status === 'won') {
           setText(title, 'Kamu Berhasil Keluar!');
           setText(sub, 'Pintu akhirnya terbuka. Kamu meninggalkan dungeon dengan selamat.');
@@ -174,9 +223,9 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
 
       let alive = 0;
       for (const zombie of state.zombies) if (zombie.alive) alive++;
-      const killed = Math.min(ZOMBIE_COUNT, state.zombiesKilled);
-      setText(zombiesEl, `${killed} / ${ZOMBIE_COUNT}`);
-      zombiesEl.classList.toggle('clear', killed >= ZOMBIE_COUNT);
+      const killed = Math.min(state.zombieCount, state.zombiesKilled);
+      setText(zombiesEl, `${killed} / ${state.zombieCount}`);
+      zombiesEl.classList.toggle('clear', killed >= state.zombieCount);
 
       setText(timeEl, formatTime(state.elapsed));
 
@@ -196,7 +245,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
       hintEl.hidden = !showHint;
       if (showHint) setText(hintEl, state.promptText);
 
-      const showToast = state.toastTimer > 0 && state.toastText.length > 0;
+      const showToast = playing && state.toastTimer > 0 && state.toastText.length > 0;
       toastEl.hidden = !showToast;
       if (showToast) setText(toastEl, state.toastText);
 
@@ -204,8 +253,12 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks): HudContro
       hitmarkerEl.classList.toggle('visible', showHit);
       hitmarkerEl.classList.toggle('head', showHit && state.hitMarkerHead);
 
-      const hurtOpacity = playing ? Math.min(1, state.playerHurtFlash * 1.35) : 0;
+      const hurtOpacity = playing ? Math.min(1, state.playerHurtFlash * 1.35) * (settings.reduceEffects ? 0.3 : 1) : 0;
       hurtEl.style.opacity = hurtOpacity.toFixed(3);
+    },
+    reset() {
+      started = false;
+      currentStatus = 'playing';
     },
     dispose() {
       overlay.removeEventListener('click', onOverlayClick);
