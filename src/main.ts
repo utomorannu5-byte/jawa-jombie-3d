@@ -15,7 +15,7 @@ const app = container;
 const settings = loadSettings();
 const newState = () => createInitialState(undefined, settings.difficulty);
 let state = newState();
-let gameRenderer = new GameRenderer(app, state);
+let gameRenderer = new GameRenderer(app, state, settings.quality);
 gameRenderer.reduceEffects = settings.reduceEffects;
 const input = new GameInput(app);
 const audio = new GameAudio();
@@ -24,7 +24,7 @@ audio.setVolume(settings.volume);
 function newGame(): void {
   gameRenderer.dispose();
   state = newState();
-  gameRenderer = new GameRenderer(app, state);
+  gameRenderer = new GameRenderer(app, state, settings.quality);
   gameRenderer.reduceEffects = settings.reduceEffects;
   accumulator = 0;
   pendingShoot = pendingInteract = pendingMelee = pendingToggleMap = false;
@@ -46,6 +46,7 @@ const hudController = createHud(hud, {
     saveSettings(settings);
     audio.setVolume(settings.volume);
     gameRenderer.reduceEffects = settings.reduceEffects;
+    if (patch.quality) gameRenderer.setQuality(settings.quality);
     if (patch.difficulty) newGame();
   },
 }, settings);

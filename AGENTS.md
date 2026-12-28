@@ -12,7 +12,8 @@ Game FPS escape dungeon berbasis browser: pemain menjelajahi labirin prosedural,
 - **Stage 2** (menembak, kotak amunisi, kunci, pintu keluar, HUD, SFX) — selesai.
 - **Minimap "Peta Tua"** (tersembunyi sampai item diambil, `M` memperbesar) — selesai.
 - **Stage 3** (5 tipe zombie + AI, HP/damage, pisau `F`, drop amunisi, HUD tempur, overlay kalah) — selesai.
-- **Refactor & pengaturan**: logika simulasi dipecah ke beberapa modul; ditambah kesulitan Mudah/Normal/Sulit, panel pengaturan (volume, sensitivitas, kurangi efek), rekor waktu per kesulitan, dan restart in-page.
+- **Refactor & pengaturan**: logika simulasi dipecah ke beberapa modul; ditambah kesulitan Mudah/Normal/Sulit, panel pengaturan (kualitas grafis, volume, sensitivitas, kurangi efek), rekor waktu per kesulitan, dan restart in-page.
+- **Upgrade visual Tahap 1–4**: tekstur prosedural ber-bump/roughness + decal, bayangan senter/obor terdekat, obor berlapis dengan bara/asap, debu di kerucut senter, kabut rendah, preset kualitas grafis Tinggi/Sedang/Rendah, post-processing (bloom HDR selektif, color grading, vignette, grain, denyut merah saat HP rendah), serta polish karakter/senjata/VFX (rahang & gigi zombie, lengan beruas dengan cakar, animasi lunge/recoil, slide blowback pistol, arc tebasan pisau, droplet impact).
 - Restart permainan memakai `newGame()` di `main.ts` (membuang renderer lama lalu membuat state/renderer baru), bukan `window.location.reload()`.
 
 ## Perintah Penting
@@ -48,8 +49,12 @@ npm run build                     # typecheck + vite build -> dist/
 - **Renderer (`src/game/renderer.ts`)**:
   - Satu instance aktif pada satu waktu; `newGame()` memanggil `dispose()` (termasuk `forceContextLoss()` dan menghapus canvas) lalu membuat `GameRenderer` baru. Scene, kamera, dan mesh statis dibuat di constructor.
   - Entitas dinamis (zombie, proyektil, drop) disinkronkan dari state ke `Map` berdasarkan `id` setiap frame. Saat entitas hilang dari state, panggil `destroyObject` untuk membersihkan geometry/material (jangan dispose `glowTexture` bersama).
-  - Efek dampak memakai pool `MAX_IMPACTS = 16` dan warna sesuai `impact.kind` (`spark` / `blood` / `acid`).
+  - Efek dampak memakai pool `MAX_IMPACTS = 16` dan warna sesuai `impact.kind` (`spark` / `blood` / `acid`), ditambah droplet `Points` (`MAX_IMPACT_BURST = 72`) yang jumlahnya mengikuti `profile.impactDroplets` (0 di kualitas Rendah).
+  - Zombie dianimasikan prosedural dari field state (`moving`, `bobPhase`, `attackAnim`, `hitFlash`, `deathTimer`); hitbox simulasi tidak berubah karena memakai angka di `ZOMBIE_CONFIGS`.
   - `reduceEffects` mematikan screen shake, mengecilkan muzzle light, dan meredam vignette.
+  - `src/game/textures.ts` membuat tekstur prosedural (dinding/lantai/plafon dengan bump & roughness, decal, mist); `src/game/particles.ts` mengelola `Points` untuk bara/asap obor dan debu senter.
+  - Post-processing memakai `EffectComposer` (HDR `HalfFloatType`): `RenderPass` dunia → `RenderPass` viewmodel terpisah (`viewScene`/`viewCamera`, `clear=false`) → `UnrealBloomPass` → `OutputPass` → `ShaderPass` grading (`GradeShader`). Bloom hanya mengambil material/emisi HDR di atas ambang (`hdrColor()`); viewmodel memakai pencahayaan scene terpisah agar tidak ikut bloom. Saat mengubah kualitas, composer dibangun ulang bila jumlah sample MSAA berubah (`ensureComposer`/`disposeComposer`).
+  - Kualitas grafis (`quality`: `high`/`medium`/`low`) diatur lewat `GameRenderer.setQuality()`: pixel ratio, MSAA, bloom (aktif di Tinggi/Sedang), grain, bayangan senter, jumlah obor yang cast shadow (0–2 terdekat), budget partikel, dan mist. Material/objek yang terlihat memakai `castShadow`/`receiveShadow`; jangan buat bayangan untuk sprite/partikel/viewmodel.
   - Jangan menambah aset biner; gunakan geometri primitif, `CanvasTexture`, dan WebAudio.
 - **HUD (`src/ui/hud.ts` + `index.html`)**:
   - `createHud(root, callbacks, settings)` membangun ulang isi `#hud` lewat `innerHTML`, lalu `createMinimap(root)` menambahkan DOM minimap.
@@ -81,7 +86,7 @@ npm run build                     # typecheck + vite build -> dist/
 - **Spitter**: meludah tiap 2 dtk saat ada LOS dan jarak 3–11 m (proyektil 9.5 m/s, damage 12 × `damageMul`), mundur bila pemain <3 m.
 - **Drop amunisi**: peluang 60%, jumlah 1–2 peluru; pickup dibatasi `maxAmmo`.
 - **Kematian zombie**: animasi roboh 0.7 dtk lalu dihapus dari `state.zombies`; jumlah kematian disimpan di `zombiesKilled`.
-- **Pengaturan** (`src/settings.ts`): `difficulty`, `volume` (0–1), `sensitivity` (0.3–2.5), `reduceEffects`, dan `best` (waktu tercepat per kesulitan) disimpan di `localStorage`; nilai yang dimuat dinormalisasi/di-clamp. Rekor diperbarui di `main.ts` saat status `won`.
+- **Pengaturan** (`src/settings.ts`): `difficulty`, `quality` (`high`/`medium`/`low`, default `high`), `volume` (0–1), `sensitivity` (0.3–2.5), `reduceEffects`, dan `best` (waktu tercepat per kesulitan) disimpan di `localStorage`; nilai yang dimuat dinormalisasi/di-clamp. Rekor diperbarui di `main.ts` saat status `won`.
 - **Level**: pintu keluar di sel buntu terjauh dari start, kunci di sel buntu dengan skor jarak terbaik dari start + pintu, Peta Tua di sel buntu acak berjarak BFS ≥4 (fallback ke yang terjauh), kotak amunisi mengisi sel buntu tersisa lalu sel lain.
 
 ## Alur Verifikasi

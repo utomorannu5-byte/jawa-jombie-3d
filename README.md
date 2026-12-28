@@ -4,15 +4,17 @@ Game shooter escape dungeon 3D orang pertama (FPS) yang dibuat dengan **Three.js
 
 ## Fitur
 
-- **Labirin prosedural**: labirin 9×9 sel dengan seed acak tiap permainan, dinding bertekstur, obor berkedip, kabut, dan pencahayaan gelap.
+- **Labirin prosedural**: labirin 9×9 sel dengan seed acak tiap permainan, dinding bata/lantai/plafon bertekstur dengan bump & roughness, decal lumut/genangan/darah, obor berlapis dengan bara dan asap, kabut rendah, debu di kerucut senter, bayangan senter dan obor terdekat.
+- **Post-processing**: bloom HDR selektif (api obor, mata zombie, proyektil asam, kunci, muzzle flash, impact), color grading sinematik, vignette, grain film halus, dan denyut merah di tepi layar saat HP rendah.
+- **Polish karakter**: zombie berdetail (rahang & gigi, lengan beruas bercakar, tulang rusuk crawler, kantung lendir spitter) dengan animasi prosedural lunge, recoil saat kena tembak, dan roboh; viewmodel pistol (slide, sight, grip berpanel) dan pisau (bilah fuller, arc slash).
 - **Kontrol FPS**: pointer lock, gerak `WASD`/panah, collision dengan dinding, dan senjata yang terlihat di layar.
 - **Sistem tempur**:
   - Pistol hitscan: body shot 10 damage, headshot 20 damage, cooldown 0.22 detik.
   - Pisau (`F`): 10 damage, jangkauan 1.9 m, sudut ±60°, cooldown 0.6 detik, tanpa amunisi.
-  - Efek tracer, muzzle flash, impact darah/percikan/asam, hitmarker, dan recoil.
+  - Efek tracer, muzzle flash dua lapis, impact darah/percikan/asam dengan droplet, hitmarker, recoil, slide blowback pistol, dan arc tebasan pisau.
 - **5 jenis zombie** dengan AI dan perilaku berbeda (lihat tabel di bawah).
 - **Kesulitan**: tiga tingkat (Mudah, Normal, Sulit) yang mengubah jumlah zombie, pengali damage, dan amunisi awal.
-- **Pengaturan**: volume, sensitivitas mouse, opsi pengurangan guncangan/kilatan, serta rekor waktu tercepat per kesulitan; tersimpan di `localStorage` browser.
+- **Pengaturan**: kualitas grafis (Tinggi/Sedang/Rendah), volume, sensitivitas mouse, opsi pengurangan guncangan/kilatan, serta rekor waktu tercepat per kesulitan; tersimpan di `localStorage` browser.
 - **Survival**: HP pemain 100, i-frame 0.6 detik setelah kena serangan, knockback, layar bergetar, dan vignette merah.
 - **Item**:
   - 9 kotak amunisi (masing-masing +5 peluru; amunisi awal 10, maksimal 40).
@@ -74,7 +76,7 @@ Buka **http://127.0.0.1:5173/**, lalu klik di mana saja pada layar untuk mulai b
 | `M` | Memperbesar / mengecilkan peta |
 | `Esc` | Melepas pointer lock (jeda) |
 
-Saat jeda (`Esc`) atau setelah menang/kalah, overlay menampilkan panel pengaturan: kesulitan, volume, sensitivitas mouse, opsi kurangi guncangan/kilatan, dan tombol **Mulai baru**. Mengganti kesulitan langsung memulai permainan baru. Setelah menang atau kalah, klik overlay (atau tombol **Mulai baru**) untuk mengulang permainan tanpa memuat ulang halaman.
+Saat jeda (`Esc`) atau setelah menang/kalah, overlay menampilkan panel pengaturan: kesulitan, kualitas grafis (Tinggi/Sedang/Rendah), volume, sensitivitas mouse, opsi kurangi guncangan/kilatan, dan tombol **Mulai baru**. Mengganti kesulitan langsung memulai permainan baru. Setelah menang atau kalah, klik overlay (atau tombol **Mulai baru**) untuk mengulang permainan tanpa memuat ulang halaman.
 
 ## Alur Permainan
 
@@ -95,6 +97,7 @@ Saat jeda (`Esc`) atau setelah menang/kalah, overlay menampilkan panel pengatura
 - Pengali damage berlaku untuk serangan jarak dekat zombie dan proyektil Spitter.
 - Pada kesulitan Sulit, 7 zombie dibentuk dengan mengulang tipe Walker dan Runner.
 - Pengaturan dan rekor waktu tercepat per kesulitan disimpan di `localStorage` dengan kunci `jawa-jombie-settings`.
+- Kualitas grafis: **Tinggi** (MSAA 4×, bloom penuh, bayangan senter 1024px + 2 obor, partikel/debu penuh, mist, grain), **Sedang** (MSAA 2×, bloom lebih ringan, bayangan senter + 1 obor, partikel dikurangi, mist), **Rendah** (tanpa MSAA/bloom/grain, tanpa bayangan, tanpa debu/mist/asap, pixel ratio 1). Bisa diganti langsung tanpa memulai ulang permainan.
 
 ## Jenis Zombie
 
@@ -137,7 +140,9 @@ Saat jeda (`Esc`) atau setelah menang/kalah, overlay menampilkan panel pengatura
     │   ├── toast.ts            # Pesan singkat
     │   ├── input.ts            # Keyboard, mouse, pointer lock
     │   ├── audio.ts            # Efek suara WebAudio prosedural
-    │   └── renderer.ts         # Scene Three.js, dungeon, zombie, item, efek, senjata
+    │   ├── textures.ts         # Tekstur prosedural (albedo/bump/roughness), decal, mist
+    │   ├── particles.ts        # Partikel bara/asap obor dan debu di kerucut senter
+    │   └── renderer.ts         # Scene Three.js, dungeon, zombie, item, efek, senjata, bayangan, post-processing
     └── ui
         ├── hud.ts              # HUD, overlay jeda/menang/kalah, pengaturan, toast, hitmarker
         └── minimap.ts          # Minimap "Peta Tua" berbasis Canvas 2D

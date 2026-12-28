@@ -1,10 +1,19 @@
 import { DIFFICULTIES, type Difficulty } from './game/config';
 
+export type GraphicsQuality = 'high' | 'medium' | 'low';
+
+export const GRAPHICS_QUALITIES: readonly GraphicsQuality[] = ['high', 'medium', 'low'];
+
+export function isGraphicsQuality(value: unknown): value is GraphicsQuality {
+  return typeof value === 'string' && (GRAPHICS_QUALITIES as readonly string[]).includes(value);
+}
+
 export interface Settings {
   difficulty: Difficulty;
   volume: number;
   sensitivity: number;
   reduceEffects: boolean;
+  quality: GraphicsQuality;
   /** Waktu menang tercepat (detik) per tingkat kesulitan. */
   best: Partial<Record<Difficulty, number>>;
 }
@@ -27,6 +36,7 @@ function normalizeSettings(raw: unknown): Settings {
     volume: 1,
     sensitivity: 1,
     reduceEffects: false,
+    quality: 'high',
     best: {},
   };
   if (typeof raw !== 'object' || raw === null) return defaults;
@@ -42,6 +52,9 @@ function normalizeSettings(raw: unknown): Settings {
   }
   if (typeof data.reduceEffects === 'boolean') {
     defaults.reduceEffects = data.reduceEffects;
+  }
+  if (isGraphicsQuality(data.quality)) {
+    defaults.quality = data.quality;
   }
 
   if (typeof data.best === 'object' && data.best !== null) {

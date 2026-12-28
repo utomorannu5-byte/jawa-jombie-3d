@@ -1,5 +1,5 @@
 import type { Difficulty } from '../game/config';
-import type { Settings } from '../settings';
+import type { GraphicsQuality, Settings } from '../settings';
 import type { SimState } from '../game/types';
 import { createMinimap } from './minimap';
 
@@ -65,6 +65,9 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
           <label>Kesulitan (ganti = mulai baru)
             <select data-role="set-difficulty"><option value="easy">Mudah</option><option value="normal">Normal</option><option value="hard">Sulit</option></select>
           </label>
+          <label>Kualitas grafis
+            <select data-role="set-quality"><option value="high">Tinggi</option><option value="medium">Sedang</option><option value="low">Rendah</option></select>
+          </label>
           <label>Volume <input type="range" min="0" max="1" step="0.05" data-role="set-volume"></label>
           <label>Sensitivitas mouse <input type="range" min="0.3" max="2.5" step="0.1" data-role="set-sensitivity"></label>
           <label>Kurangi guncangan &amp; kilatan <input type="checkbox" data-role="set-reduce"></label>
@@ -115,17 +118,20 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const hurtEl = q('hurt');
 
   const difficulty = q<HTMLSelectElement>('set-difficulty');
+  const quality = q<HTMLSelectElement>('set-quality');
   const volume = q<HTMLInputElement>('set-volume');
   const sensitivity = q<HTMLInputElement>('set-sensitivity');
   const reduce = q<HTMLInputElement>('set-reduce');
   const bestEl = q('best');
   difficulty.value = settings.difficulty;
+  quality.value = settings.quality;
   volume.value = String(settings.volume);
   sensitivity.value = String(settings.sensitivity);
   reduce.checked = settings.reduceEffects;
   // Klik di panel pengaturan tidak boleh memulai permainan.
   q('settings').addEventListener('click', (event) => event.stopPropagation());
   difficulty.addEventListener('change', () => callbacks.onSettings({ difficulty: difficulty.value as Difficulty }));
+  quality.addEventListener('change', () => callbacks.onSettings({ quality: quality.value as GraphicsQuality }));
   volume.addEventListener('input', () => callbacks.onSettings({ volume: Number(volume.value) }));
   sensitivity.addEventListener('input', () => callbacks.onSettings({ sensitivity: Number(sensitivity.value) }));
   reduce.addEventListener('change', () => callbacks.onSettings({ reduceEffects: reduce.checked }));
