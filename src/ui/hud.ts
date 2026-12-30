@@ -1,6 +1,7 @@
 import type { Difficulty } from '../game/config';
 import type { GraphicsQuality, Settings } from '../settings';
 import type { SimState } from '../game/types';
+import { installMenu } from './menu';
 import { createMinimap } from './minimap';
 
 export interface HudCallbacks {
@@ -44,7 +45,14 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
       <div class="hud-row"><span>Waktu</span><strong data-role="time">00:00</strong></div>
       <div class="hud-objective" data-role="objective">Cari kunci, lalu buka pintu keluar.</div>
     </div>
-    <div class="crosshair" aria-hidden="true"></div>
+    <div class="crosshair" data-role="crosshair" aria-hidden="true"></div>
+    <div class="damage-dir" data-role="damage" hidden><i></i></div>
+    <div class="weapon-box" data-role="weapon"></div>
+    <style>
+      #hud .damage-dir { position:absolute; left:50%; top:50%; width:0; height:0; pointer-events:none; }
+      #hud .damage-dir i { position:absolute; left:-28px; top:-130px; border-left:28px solid transparent; border-right:28px solid transparent; border-bottom:26px solid #e0342b; }
+      #hud .weapon-box { position:absolute; right:24px; bottom:20px; text-align:right; white-space:pre; font:700 28px/1.3 system-ui; color:#f4e7c5; text-shadow:0 2px 6px #000; }
+    </style>
     <div class="hitmarker" data-role="hitmarker" aria-hidden="true"></div>
     <div class="interact-hint" data-role="hint" hidden></div>
     <div class="toast" data-role="toast" hidden></div>
@@ -79,6 +87,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
           <span><kbd>Mouse</kbd> Lihat</span>
           <span><kbd>Klik kiri</kbd> Tembak</span>
           <span><kbd>R</kbd> Reload</span>
+          <span><kbd>1</kbd><kbd>2</kbd> Ganti senjata</span>
           <span><kbd>F</kbd> Pisau</span>
           <span><kbd>E</kbd> Buka pintu</span>
           <span><kbd>M</kbd> Perbesar peta</span>
@@ -89,6 +98,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   `;
 
   const minimap = createMinimap(root);
+  const disposeMenu = installMenu(root);
 
   const q = <T extends HTMLElement>(role: string): T => {
     const el = root.querySelector<T>(`[data-role="${role}"]`);
@@ -118,6 +128,9 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const toastEl = q('toast');
   const hitmarkerEl = q('hitmarker');
   const hurtEl = q('hurt');
+  const crosshairEl = q('crosshair');
+  const damageEl = q('damage');
+  const weaponEl = q('weapon');
 
   const difficulty = q<HTMLSelectElement>('set-difficulty');
   const quality = q<HTMLSelectElement>('set-quality');
@@ -150,7 +163,9 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
 
   let endedAt = 0;
 
-  const onOverlayClick = (): void => {
+  const onOverlayClick = (event: Event): void => {
+    // Hanya tombol Mulai/Lanjutkan yang boleh memulai permainan.
+    if (!(event.target as HTMLElement).closest('[data-role=cta]')) return;
     if (currentStatus === 'playing') {
       callbacks.onStart();
     } else if (performance.now() - endedAt >= RESTART_DELAY_MS) {
@@ -208,12 +223,12 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
           result.hidden = false;
           fillResult(state);
         } else {
-          setText(title, 'Jawa Jombie 3D');
+          setText(title, 'Jawa Jombie');
           setText(
             sub,
-            'Kamu terperangkap di labirin bawah tanah bersama kawanan zombie. Cari kunci, lalu buka pintu keluar.',
+            'Gua Belanda Bojong Kenyot. Cari kunci, lalu temukan pintu keluar.',
           );
-          setText(cta, started ? 'Klik untuk melanjutkan' : 'Klik di mana saja untuk mulai');
+          setText(cta, started ? 'Lanjutkan' : 'Mulai');
           controls.hidden = false;
           result.hidden = true;
         }
@@ -229,6 +244,18 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
       hpEl.classList.toggle('danger-text', hpRatio <= 0.3);
 
       setText(ammoEl, state.reloadTimer > 0 ? `Reload... | ${state.ammo}` : `${state.clip} | ${state.ammo}`);
+      const knife = state.weapon === 'knife';
+      const shells = '▮'.repeat(state.clip) + '▯'.repeat(Math.max(0, 2 - state.clip));
+      setText(weaponEl, knife ? '2 · PISAU' : `1 · SHOTGUN\n${state.reloadTimer > 0 ? 'RELOAD' : shells}  ${state.ammo}`);
+      // Crosshair melebar saat bergerak dan sesaat setelah menembak.
+      const spread = knife ? 0.7 : 1.4 + (state.playerMoving ? 0.35 : 0) + Math.min(1, state.shotCooldown / 0.55) * 0.9;
+      crosshairEl.style.scale = String(spread);
+      damageEl.hidden = state.playerHurtFlash <= 0;
+      const dx = state.hurtFromX - state.playerX;
+      const dz = state.hurtFromZ - state.playerZ;
+      const sin = Math.sin(state.playerYaw);
+      const cos = Math.cos(state.playerYaw);
+      damageEl.style.rotate = `${Math.atan2(dx * cos - dz * sin, -dx * sin - dz * cos)}rad`;
       setText(keyEl, state.hasKey ? 'Dibawa' : 'Belum');
       keyEl.classList.toggle('found', state.hasKey);
 
@@ -273,6 +300,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
     },
     dispose() {
       overlay.removeEventListener('click', onOverlayClick);
+      disposeMenu();
       minimap.dispose();
       root.innerHTML = '';
       root.classList.remove('locked');

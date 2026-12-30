@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { buildCave } from './cave';
+import { decorateZombie } from './horror';
+import { buildProps } from './props';
+import { addKnifeArm, animateViewModel, buildShotgun, enableDepth } from './viewmodel';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { createNormalMap, createRoughnessMap } from './surface-maps';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -11,11 +15,8 @@ import { createRng, getDeadEndCells, tileToWorld, type Maze } from './maze';
 import { DEATH_ANIM_TIME, EYE_HEIGHT, FIRE_COOLDOWN, RELOAD_TIME } from './simulation';
 import { AtmosphereParticles, type TorchEmitter } from './particles';
 import {
-  createCeilingTexture,
   createDecalTexture,
-  createFloorTexture,
   createMistTexture,
-  createWallTexture,
 } from './textures';
 import type { Impact, SimState, ZombieType } from './types';
 import type { GraphicsQuality } from '../settings';
@@ -289,29 +290,6 @@ function createGlowTexture(): THREE.CanvasTexture {
 }
 
 /** Warna dinding berbeda per kuadran labirin sebagai patokan arah. */
-function quadrantTint(x: number, z: number, variation: number): THREE.Color {
-  let r = 1;
-  let g = 1;
-  let b = 1;
-  if (x >= 0 && z >= 0) {
-    r = 1.0;
-    g = 0.93;
-    b = 0.8;
-  } else if (x < 0 && z >= 0) {
-    r = 0.8;
-    g = 0.92;
-    b = 1.0;
-  } else if (x < 0 && z < 0) {
-    r = 0.82;
-    g = 1.0;
-    b = 0.84;
-  } else {
-    r = 1.0;
-    g = 0.82;
-    b = 0.82;
-  }
-  return new THREE.Color(r * variation, g * variation, b * variation);
-}
 
 export class GameRenderer {
   private readonly renderer: THREE.WebGLRenderer;
@@ -343,7 +321,7 @@ export class GameRenderer {
   private readonly doorVisual: DoorVisual;
 
   private readonly gunGroup: THREE.Group;
-  private readonly gunBase = new THREE.Vector3(0.27, -0.23, -0.5);
+  private readonly gunBase = new THREE.Vector3(0.2, -0.19, -0.52);
   private readonly gunSlide: THREE.Group;
   private readonly muzzleFlash: THREE.Sprite;
   private readonly muzzleCore: THREE.Sprite;
@@ -442,7 +420,7 @@ export class GameRenderer {
     nearGlow.position.set(0, 0.1, -0.2);
     this.camera.add(nearGlow);
 
-    this.buildDungeon(state.maze);
+    this.buildDungeon(state.maze, state.exitDoor);
     this.buildTorches(state);
 
     const emitters: TorchEmitter[] = this.torches.map((torch) => ({ x: torch.x, y: 1.9, z: torch.z }));
@@ -472,6 +450,8 @@ export class GameRenderer {
     this.viewCamera.add(this.gunGroup);
     this.camera.add(this.muzzleLight);
     this.knifeGroup = this.buildKnife();
+    addKnifeArm(this.knifeGroup);
+    enableDepth(this.knifeGroup);
     this.knifeArc = this.buildKnifeArc();
     this.viewCamera.add(this.knifeGroup, this.knifeArc);
 
@@ -605,6 +585,7 @@ export class GameRenderer {
     composer.addPass(new RenderPass(this.scene, this.camera));
     const viewPass = new RenderPass(this.viewScene, this.viewCamera);
     viewPass.clear = false;
+    viewPass.clearDepth = true;
     if (samples >= 4) {
       // Ambient occlusion khusus kualitas Tinggi, sebelum senjata digambar.
       const ao = new GTAOPass(this.scene, this.camera, 1, 1);
@@ -723,77 +704,11 @@ export class GameRenderer {
     }
   }
 
-  private buildDungeon(maze: Maze): void {
-    const wallTex = createWallTexture((maze.seed ^ 0x9e3779b9) >>> 0);
-    const floorTex = createFloorTexture((maze.seed ^ 0x51ed270b) >>> 0);
-    const ceilingTex = createCeilingTexture((maze.seed ^ 0x3c6ef372) >>> 0);
+  private buildDungeon(maze: Maze, door: { x: number; z: number }): void {
+    const caveMeshes = buildCave(this.scene, maze, door);
+    buildProps(this.scene, maze);
 
-    const wallGeo = new THREE.BoxGeometry(maze.tileSize, maze.wallHeight, maze.tileSize);
-    const wallMat = new THREE.MeshStandardMaterial({
-      map: wallTex,
-      roughness: 0.82,
-      metalness: 0.02,
-    });
-
-    let wallCount = 0;
-    for (let i = 0; i < maze.walls.length; i++) {
-      if (maze.walls[i] === 1) wallCount++;
-    }
-
-    const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, wallCount);
-    wallMesh.frustumCulled = false;
-    wallMesh.castShadow = true;
-    wallMesh.receiveShadow = true;
-
-    const dummy = new THREE.Object3D();
-    const tintRng = createRng((maze.seed ^ 0x2545f491) >>> 0);
-    let instance = 0;
-
-    for (let tz = 0; tz < maze.height; tz++) {
-      for (let tx = 0; tx < maze.width; tx++) {
-        if (maze.walls[tz * maze.width + tx] !== 1) continue;
-        const world = tileToWorld(maze, tx, tz);
-        dummy.position.set(world.x, maze.wallHeight / 2, world.z);
-        dummy.updateMatrix();
-        wallMesh.setMatrixAt(instance, dummy.matrix);
-        wallMesh.setColorAt(instance, quadrantTint(world.x, world.z, 0.84 + tintRng() * 0.14));
-        instance++;
-      }
-    }
-    wallMesh.instanceMatrix.needsUpdate = true;
-    if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
-    this.scene.add(wallMesh);
-
-    const worldSize = maze.width * maze.tileSize;
-
-    floorTex.repeat.set(maze.width, maze.height);
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(worldSize, worldSize),
-      new THREE.MeshStandardMaterial({
-        map: floorTex,
-        roughness: 0.78,
-        metalness: 0.04,
-      }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
-
-    ceilingTex.repeat.set(maze.width, maze.height);
-    const ceiling = new THREE.Mesh(
-      new THREE.PlaneGeometry(worldSize, worldSize),
-      new THREE.MeshStandardMaterial({
-        map: ceilingTex,
-        roughness: 0.9,
-        metalness: 0,
-      }),
-    );
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.y = maze.wallHeight;
-    ceiling.receiveShadow = true;
-    this.scene.add(ceiling);
-
-    for (const mesh of [wallMesh, floor, ceiling]) {
+    for (const mesh of caveMeshes) {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       const map = mat.map as THREE.CanvasTexture;
       this.surfaces.push({ mat, normal: createNormalMap(map, 2), rough: createRoughnessMap(map, mat.roughness), base: mat.roughness });
@@ -1174,66 +1089,10 @@ export class GameRenderer {
     muzzleCore: THREE.Sprite;
     muzzleLight: THREE.PointLight;
   } {
-    // Material viewmodel: selalu tampil di atas dunia (tidak menembus dinding).
-    const viewMat = (color: number, metalness: number, roughness: number): THREE.MeshStandardMaterial => {
-      const mat = new THREE.MeshStandardMaterial({ color, metalness, roughness, flatShading: true });
-      mat.depthTest = false;
-      mat.depthWrite = false;
-      return mat;
-    };
-    const bodyMat = viewMat(0x333a45, 0.45, 0.45);
-    const slideMat = viewMat(0x6b7688, 0.7, 0.3);
-    const barrelMat = viewMat(0x1a1f27, 0.8, 0.25);
-    const gripMat = viewMat(0x5a3825, 0.08, 0.85);
-    const gripPanelMat = viewMat(0x3a2417, 0.05, 0.92);
-    const sightMat = viewMat(0x0e1116, 0.35, 0.55);
-    const brassMat = viewMat(0xc9a227, 0.85, 0.3);
-
-    const addPart = (
-      geo: THREE.BufferGeometry,
-      mat: THREE.Material,
-      parent: THREE.Object3D,
-      x: number,
-      y: number,
-      z: number,
-    ): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(x, y, z);
-      mesh.renderOrder = 1000;
-      parent.add(mesh);
-      return mesh;
-    };
-
     const group = new THREE.Group();
     group.position.copy(this.gunBase);
-
-    // Shotgun laras ganda (buka-patah).
-    const cyl = (r: number, len: number): THREE.CylinderGeometry => {
-      const geo = new THREE.CylinderGeometry(r, r, len, 14);
-      geo.rotateX(Math.PI / 2);
-      return geo;
-    };
-
-    // Receiver, pelatuk ganda, dan popor kayu.
-    addPart(new THREE.BoxGeometry(0.125, 0.1, 0.18), bodyMat, group, 0, 0, 0.04);
-    addPart(new THREE.BoxGeometry(0.022, 0.012, 0.12), barrelMat, group, 0, -0.11, 0.05);
-    addPart(new THREE.BoxGeometry(0.014, 0.05, 0.016), brassMat, group, 0, -0.075, 0.03);
-    addPart(new THREE.BoxGeometry(0.014, 0.05, 0.016), brassMat, group, 0, -0.075, 0.07);
-    const stock = addPart(new THREE.BoxGeometry(0.09, 0.1, 0.3), gripMat, group, 0, -0.06, 0.26);
-    stock.rotation.x = 0.28;
-    addPart(new THREE.BoxGeometry(0.095, 0.12, 0.03), gripPanelMat, group, 0, -0.105, 0.41);
-
-    // Laras berporos di depan receiver agar bisa dipatahkan saat reload.
-    const slide = new THREE.Group();
-    slide.position.set(0, 0, -0.05);
-    for (const x of [-0.032, 0.032]) {
-      addPart(cyl(0.03, 0.5), slideMat, slide, x, 0.035, -0.25);
-      addPart(cyl(0.021, 0.006), sightMat, slide, x, 0.035, -0.503);
-    }
-    addPart(new THREE.BoxGeometry(0.018, 0.012, 0.5), barrelMat, slide, 0, 0.068, -0.25);
-    addPart(new THREE.BoxGeometry(0.012, 0.016, 0.012), brassMat, slide, 0, 0.08, -0.49);
-    addPart(new THREE.BoxGeometry(0.11, 0.055, 0.2), gripMat, slide, 0, -0.012, -0.14);
-    group.add(slide);
+    const slide = buildShotgun(group);
+    enableDepth(group);
 
     const muzzleFlash = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -2092,11 +1951,8 @@ export class GameRenderer {
     this.gunGroup.rotation.z = swayX * 0.6;
     this.gunGroup.rotation.y = bobSwayX * 0.8;
     // Slide mundur (blowback) saat menembak.
-    const reload = state.reloadTimer > 0 ? Math.sin((1 - state.reloadTimer / RELOAD_TIME) * Math.PI) : 0;
-    const open = Math.min(1, reload * 1.8);
-    this.gunSlide.rotation.x = -open * 0.6;
-    this.gunGroup.rotation.z += open * 0.35;
-    this.gunGroup.position.y -= open * 0.04;
+    const progress01 = state.reloadTimer > 0 ? 1 - state.reloadTimer / RELOAD_TIME : 0;
+    animateViewModel(this.gunGroup, this.gunSlide, progress01, state.playerYaw);
 
     const flashActive =
       state.status === 'playing' && state.shotCooldown > FIRE_COOLDOWN - 0.055;
@@ -2122,7 +1978,14 @@ export class GameRenderer {
 
     // Pisau (F): slash dari kiri bawah ke kanan + arc jejak bilah.
     const knifeActive = state.status === 'playing' && state.meleeAnim > 0;
-    this.knifeGroup.visible = knifeActive;
+    const holding = state.weapon === 'knife';
+    this.knifeGroup.visible = knifeActive || holding;
+    this.gunGroup.visible = !holding;
+    this.gunGroup.position.y -= state.switchTimer;
+    if (holding && !knifeActive) {
+      this.knifeGroup.position.set(0.22 + swayX, -0.24 + swayY - state.switchTimer, -0.45);
+      this.knifeGroup.rotation.set(0.35, -0.3, -0.25);
+    }
     this.knifeArc.visible = false;
     if (knifeActive) {
       const progress = 1 - Math.min(1, Math.max(0, state.meleeAnim / MELEE_ANIM_TIME));
@@ -2188,6 +2051,7 @@ export class GameRenderer {
       let visual = this.zombieVisuals.get(zombie.id);
       if (!visual) {
         visual = this.buildZombieVisual(zombie.type, zombie.id * 1.37);
+        decorateZombie(visual.group, visual.head, zombie.id, this.profile.msaa >= 4 ? 3 : this.profile.msaa >= 2 ? 2 : 1);
         this.zombieVisuals.set(zombie.id, visual);
         this.scene.add(visual.group);
       }

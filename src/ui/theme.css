@@ -1,0 +1,43 @@
+#hud { font-family:'Special Elite',serif; }
+#hud .hud-panel { position:absolute; left:20px; top:16px; background:none; border:0; box-shadow:none; padding:0; min-width:170px; font-family:'Oswald',sans-serif; text-shadow:0 1px 4px #000; backdrop-filter:none; }
+#hud .hud-title, #hud .hud-panel .ammo-row { display:none; }
+#hud .vital { position:absolute; left:24px; bottom:20px; width:240px; padding:10px 14px; background:linear-gradient(90deg,#000c,#0000); border-left:3px solid #5fd36a; font-family:'Oswald',sans-serif; color:#eee; --c:#5fd36a; }
+#hud .vital:has(.warn) { --c:#e0b030; border-color:var(--c); }
+#hud .vital:has(.danger) { --c:#e0342b; border-color:var(--c); }
+#hud .vital svg { width:100%; height:38px; fill:none; stroke:var(--c); stroke-width:2; stroke-dasharray:120 80; animation:ecg 1.6s linear infinite; }
+#hud .vital:has(.danger) svg { animation-duration:.7s; }
+#hud .vital .state::after { content:'FINE'; color:var(--c); letter-spacing:3px; }
+#hud .vital:has(.warn) .state::after { content:'CAUTION'; }
+#hud .vital:has(.danger) .state::after { content:'DANGER'; }
+@keyframes ecg { to { stroke-dashoffset:-200; } }
+#hud .weapon-box { font-family:'Oswald',sans-serif; font-size:34px; border-right:3px solid #b08a4a; padding:6px 14px; background:linear-gradient(270deg,#000c,#0000); }
+#hud .hud-objective { position:absolute; left:50%; top:24px; translate:-50% 0; width:max-content; max-width:80vw; font-family:'Special Elite',serif; color:#e8d9b0; text-shadow:0 2px 6px #000; border:0; opacity:0; }
+#hud.locked .hud-objective.show { animation:objective 6s forwards; }
+@keyframes objective { 0%,100% { opacity:0; } 10%,80% { opacity:1; } }
+#hud:not(.locked) :is(.vital,.weapon-box,.hud-panel) { visibility:hidden; }
+#hud .overlay { background:radial-gradient(ellipse at center,#1a0d08cc,#000 85%); }
+#hud .overlay-card { background:#0b0806ee; border:1px solid #5a2a18; border-radius:2px; box-shadow:0 0 60px #000, inset 0 0 40px #3a0d0855; text-align:center; }
+#hud .overlay-card h1, #hud .screen h1 { font-family:'Pirata One',serif; font-size:clamp(48px,9vw,110px); line-height:1; margin:0; color:#d8c9a3; text-shadow:0 0 18px #8a1208, 0 4px 0 #2a0503; animation:flicker 4s infinite; }
+#hud .overlay-card h1 { font-size:54px; }
+@keyframes flicker { 0%,91%,95%,100% { opacity:1; } 93% { opacity:.55; } }
+#hud .menu-btn, #hud .overlay-cta, #hud [data-role=new-game] { display:block; width:240px; margin:8px auto; padding:10px; font:18px 'Special Elite',serif; color:#e8d9b0; background:#1c100b; border:1px solid #6b3520; cursor:pointer; animation:none; opacity:1; }
+#hud .menu-btn:hover, #hud .overlay-cta:hover { background:#5a1a10; }
+#hud .overlay-card:not([data-tab=settings]) .settings, #hud .overlay-card:not([data-tab=help]) .controls { display:none; }
+#hud .screen { position:absolute; inset:0; z-index:30; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:radial-gradient(circle at 50% 60%,#2a1208,#000 70%); color:#cbb98f; cursor:pointer; pointer-events:auto; text-align:center; transition:opacity .8s; }
+#hud .screen.gone { opacity:0; pointer-events:none; }
+#hud .screen p { margin:0; font-size:22px; letter-spacing:2px; }
+#hud .screen .press { margin-top:40px; font-size:16px; animation:flicker 1.6s infinite; }
+
+/* Warna kontras: judul hijau zombie, tema kuning lentera, pembuat abu terang. */
+#hud .screen { background:#070503; color:#f1ead8; transition:opacity .35s; }
+#hud .screen.gone { visibility:hidden; transition:opacity .35s, visibility 0s .35s; }
+#hud .screen h1, #hud .overlay-card h1 { color:#a6ff4d; text-shadow:0 3px 0 #123300, 0 0 14px #3f8f12; animation:none; }
+#hud .screen h1 + p, #hud .overlay-sub { color:#ffc857; text-shadow:0 2px 4px #000; font-size:22px; }
+#hud .screen h1 + p + p { color:#d6d6d6; font:400 17px 'Oswald',sans-serif; letter-spacing:4px; }
+#hud .screen .press { color:#a6ff4d; will-change:opacity; }
+#hud .overlay-card { color:#f1ead8; box-shadow:0 0 24px #000; }
+#hud .overlay-card :is(label,.result-row,.controls span) { color:#f1ead8; }
+#hud .menu-btn, #hud .overlay-cta, #hud [data-role=new-game] { color:#fff6e0; border-color:#6fae2f; }
+#hud .menu-btn:hover, #hud .overlay-cta:hover, #hud [data-role=new-game]:hover { background:#2f5a12; color:#fff; }
+/* Ringan: animasi detak hanya saat bermain. */
+#hud:not(.locked) .vital svg { animation:none; }

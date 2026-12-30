@@ -10,6 +10,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource/oswald": "^6.0.1",
+    "@fontsource/pirata-one": "^6.0.0",
+    "@fontsource/special-elite": "^6.0.0",
     "three": "^0.170.0"
   },
   "devDependencies": {

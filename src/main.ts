@@ -57,6 +57,7 @@ const hudController = createHud(hud, {
 }, settings);
 
 let lastTime = performance.now();
+let lastMenuRender = 0;
 let accumulator = 0;
 let rafId = 0;
 // Simpan input sekali-tekan sampai ada sub-step fisika yang memprosesnya.
@@ -64,6 +65,7 @@ let pendingShoot = false;
 let pendingInteract = false;
 let pendingMelee = false;
 let pendingReload = false;
+let pendingSlot = 0;
 let pendingToggleMap = false;
 
 function frame(now: number): void {
@@ -77,6 +79,7 @@ function frame(now: number): void {
   pendingInteract = pendingInteract || currentInput.interact;
   pendingMelee = pendingMelee || currentInput.melee;
   pendingReload = pendingReload || currentInput.reload;
+  pendingSlot = currentInput.slot || pendingSlot;
   pendingToggleMap = pendingToggleMap || currentInput.toggleMap;
   currentInput.lookDX *= settings.sensitivity;
   currentInput.lookDY *= settings.sensitivity;
@@ -88,16 +91,19 @@ function frame(now: number): void {
     currentInput.interact = pendingInteract;
     currentInput.melee = pendingMelee;
     currentInput.reload = pendingReload;
+    currentInput.slot = pendingSlot;
     pendingShoot = false;
     pendingInteract = false;
     pendingMelee = false;
     pendingReload = false;
+    pendingSlot = 0;
 
     stepSimulation(state, currentInput, FIXED_DT);
     currentInput.shoot = false;
     currentInput.interact = false;
     currentInput.melee = false;
     currentInput.reload = false;
+    currentInput.slot = 0;
     accumulator -= FIXED_DT;
   }
 
@@ -127,7 +133,11 @@ function frame(now: number): void {
   audio.update(clampedDt, moving, state.playerHp / Math.max(1, state.playerMaxHp));
   if (locked && state.status === 'playing') audio.updateWorld(clampedDt, state);
   else audio.calm();
-  gameRenderer.syncAndRender(state);
+  // Di menu/jeda cukup ~8 fps; di balik layar judul tidak perlu dirender.
+  if (locked || (now - lastMenuRender > 120 && !document.querySelector('#hud .screen:not(.gone)'))) {
+    lastMenuRender = now;
+    gameRenderer.syncAndRender(state);
+  }
   hudController.update(state, locked, toggleMapNow && locked && state.status === 'playing');
   rafId = requestAnimationFrame(frame);
 }

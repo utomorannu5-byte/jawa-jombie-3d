@@ -57,6 +57,10 @@ export function createInitialState(
     ammo: startAmmo - CLIP_SIZE,
     clip: CLIP_SIZE,
     reloadTimer: 0,
+    weapon: 'shotgun',
+    switchTimer: 0,
+    hurtFromX: 0,
+    hurtFromZ: 0,
     maxAmmo: MAX_AMMO,
     shotCooldown: 0,
     shotsFired: 0,
@@ -171,14 +175,24 @@ export function stepSimulation(state: SimState, input: InputState, dt: number): 
   markVisited(state);
 
   let shotFired = false;
+  state.switchTimer = Math.max(0, state.switchTimer - dt);
+  const wanted = input.slot === 1 ? 'shotgun' : input.slot === 2 ? 'knife' : state.weapon;
+  if (wanted !== state.weapon) {
+    state.weapon = wanted;
+    state.switchTimer = 0.3;
+    state.reloadTimer = 0;
+  }
   updateReload(state, dt);
-  if (input.shoot) shotFired = tryFire(state);
+  if (input.shoot && state.switchTimer === 0) {
+    if (state.weapon === 'knife') tryMelee(state);
+    else shotFired = tryFire(state);
+  }
   if (input.melee) {
     state.reloadTimer = 0; // Pisau membatalkan reload.
     tryMelee(state);
   }
   // Reload manual (R), atau otomatis saat laras kosong.
-  if (input.reload || (state.clip === 0 && state.shotCooldown === 0 && !input.melee && state.meleeCooldown === 0)) {
+  if (state.weapon === 'shotgun' && (input.reload || (state.clip === 0 && state.shotCooldown === 0 && !input.melee && state.meleeCooldown === 0))) {
     tryReload(state);
   }
 

@@ -106,6 +106,7 @@ export function applyZombieDamage(state: SimState, zombie: Zombie, damage: numbe
   zombie.hp -= damage;
   zombie.hitFlash = 0.16;
   zombie.alert = true;
+  zombie.memory = undefined; // perbarui posisi pemain di ingatan
   state.hitMarker = 0.26;
   state.hitMarkerHead = headshot;
   state.soundEvents.push('hit');
@@ -245,6 +246,8 @@ export function hurtPlayer(state: SimState, damage: number, sourceX: number, sou
   state.playerInvuln = PLAYER_INVULN_TIME;
   state.playerHurtFlash = 0.65;
   state.screenShake = Math.max(state.screenShake, 0.5);
+  state.hurtFromX = sourceX;
+  state.hurtFromZ = sourceZ;
   state.soundEvents.push('hurt');
 
   // Knockback kecil, tetap menghormati tabrakan dinding.

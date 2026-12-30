@@ -20,6 +20,7 @@ export class GameInput {
   private meleeRequested = false;
   private toggleMapRequested = false;
   private reloadRequested = false;
+  private slotRequested = 0;
   private locked = false;
 
   constructor(private readonly element: HTMLElement) {
@@ -41,6 +42,9 @@ export class GameInput {
     }
     if (this.locked && event.code === 'KeyF') {
       this.meleeRequested = true;
+    }
+    if (this.locked && (event.code === 'Digit1' || event.code === 'Digit2')) {
+      this.slotRequested = event.code === 'Digit1' ? 1 : 2;
     }
     if (this.locked && event.code === 'KeyR') {
       this.reloadRequested = true;
@@ -84,6 +88,7 @@ export class GameInput {
       this.meleeRequested = false;
       this.toggleMapRequested = false;
       this.reloadRequested = false;
+      this.slotRequested = 0;
     }
   };
 
@@ -119,6 +124,7 @@ export class GameInput {
         melee: false,
         toggleMap: false,
         reload: false,
+        slot: 0,
         pointerLocked: false,
       };
     }
@@ -131,6 +137,8 @@ export class GameInput {
     const toggleMap = this.toggleMapRequested;
     const reload = this.reloadRequested;
     this.reloadRequested = false;
+    const slot = this.slotRequested;
+    this.slotRequested = 0;
     this.lookDX = 0;
     this.lookDY = 0;
     this.shootRequested = false;
@@ -150,6 +158,7 @@ export class GameInput {
       melee,
       toggleMap,
       reload,
+      slot,
       pointerLocked: true,
     };
   }

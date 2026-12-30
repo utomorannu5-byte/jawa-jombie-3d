@@ -15,6 +15,8 @@ export interface InputState {
   melee: boolean;
   /** true sekali saat R ditekan. */
   reload: boolean;
+  /** 1 = shotgun, 2 = pisau, 0 = tidak ganti. */
+  slot: number;
   /** true sekali pada frame ketika pemain menekan M (perbesar peta). */
   toggleMap: boolean;
   pointerLocked: boolean;
@@ -134,6 +136,10 @@ export interface Zombie {
   growlTimer: number;
   spitCooldown: number;
   bobPhase: number;
+  /** Ingatan AI: posisi terakhir pemain dan sisa waktu mencari. */
+  lastX?: number;
+  lastZ?: number;
+  memory?: number;
   /** Sphere badan & kepala (posisi y lokal, radius). */
   bodyY: number;
   bodyRadius: number;
@@ -179,6 +185,10 @@ export interface SimState {
   clip: number;
   /** Sisa waktu reload; 0 = tidak sedang reload. */
   reloadTimer: number;
+  weapon: 'shotgun' | 'knife';
+  switchTimer: number;
+  hurtFromX: number;
+  hurtFromZ: number;
   maxAmmo: number;
   shotCooldown: number;
   shotsFired: number;

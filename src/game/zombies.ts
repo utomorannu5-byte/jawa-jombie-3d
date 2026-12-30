@@ -1,6 +1,6 @@
 import { hurtPlayer, spawnSpit } from './combat';
 import { GUNSHOT_HEAR_RADIUS, ZOMBIE_VISION } from './config';
-import { CELL_DIRS, collidesWithWalls, hasLineOfSight, tileToWorld, worldToTile } from './maze';
+import { CELL_DIRS, collidesWithWalls, computeTileDistances, hasLineOfSight, tileToWorld, worldToTile } from './maze';
 import { type SimState, type Zombie } from './types';
 
 export function approachAngle(current: number, target: number, alpha: number): number {
@@ -16,12 +16,13 @@ export function tileFlowDir(
   z: number,
   targetX: number,
   targetZ: number,
+  field: Int16Array = state.flowField,
 ): { x: number; z: number } {
   const maze = state.maze;
   const tile = worldToTile(maze, x, z);
   const tx = Math.max(0, Math.min(maze.width - 1, tile.tx));
   const tz = Math.max(0, Math.min(maze.height - 1, tile.tz));
-  const curDist = state.flowField[tz * maze.width + tx];
+  const curDist = field[tz * maze.width + tx];
   let bestDist = curDist;
   let bestTx = -1;
   let bestTz = -1;
@@ -32,7 +33,7 @@ export function tileFlowDir(
     if (nx < 0 || nz < 0 || nx >= maze.width || nz >= maze.height) continue;
     const idx = nz * maze.width + nx;
     if (maze.walls[idx] === 1) continue;
-    const d = state.flowField[idx];
+    const d = field[idx];
     if (d < bestDist) {
       bestDist = d;
       bestTx = nx;
@@ -97,6 +98,33 @@ export function tryZombieAttack(state: SimState, zombie: Zombie): void {
   hurtPlayer(state, zombie.damage, zombie.x, zombie.z);
 }
 
+/** Menuju posisi terakhir pemain, lalu menyisir sekitarnya sampai menyerah. */
+function searchPlayer(state: SimState, zombie: Zombie, dt: number): void {
+  const maze = state.maze;
+  zombie.memory = (zombie.memory ?? 0) - dt;
+  if (zombie.memory <= 0) {
+    zombie.alert = false;
+    zombie.memory = undefined;
+    return;
+  }
+  let tx = zombie.lastX ?? zombie.x;
+  let tz = zombie.lastZ ?? zombie.z;
+  if (Math.hypot(tx - zombie.x, tz - zombie.z) < 0.7) {
+    // Sudah sampai: pilih titik acak di dekatnya.
+    const x = zombie.x + (state.rng() - 0.5) * maze.tileSize * 4;
+    const z = zombie.z + (state.rng() - 0.5) * maze.tileSize * 4;
+    if (!collidesWithWalls(maze, x, z, zombie.radius)) {
+      zombie.lastX = x;
+      zombie.lastZ = z;
+    }
+    return;
+  }
+  const goal = worldToTile(maze, tx, tz);
+  const field = computeTileDistances(maze, goal.tx, goal.tz);
+  const flow = tileFlowDir(state, zombie.x, zombie.z, tx, tz, field);
+  moveZombie(state, zombie, flow.x, flow.z, dt);
+}
+
 export function updateZombies(state: SimState, dt: number, gunshotHeard: boolean): void {
   const maze = state.maze;
 
@@ -114,9 +142,18 @@ export function updateZombies(state: SimState, dt: number, gunshotHeard: boolean
     const dist = Math.hypot(dx, dz);
     const los = hasLineOfSight(maze, zombie.x, zombie.z, state.playerX, state.playerZ);
 
+    const sees = los && dist <= (zombie.alert ? ZOMBIE_VISION + 5 : ZOMBIE_VISION);
+    // Suara merambat lewat lorong, bukan menembus dinding.
+    const here = worldToTile(maze, zombie.x, zombie.z);
+    const pathDist = state.flowField[here.tz * maze.width + here.tx] * maze.tileSize;
+    const hears = gunshotHeard && pathDist <= GUNSHOT_HEAR_RADIUS;
+    if (sees || hears || (zombie.alert && zombie.memory === undefined)) {
+      zombie.lastX = state.playerX;
+      zombie.lastZ = state.playerZ;
+      zombie.memory = 8;
+    }
+
     if (!zombie.alert) {
-      const sees = dist <= ZOMBIE_VISION && los;
-      const hears = gunshotHeard && dist <= GUNSHOT_HEAR_RADIUS;
       if (sees || hears) {
         zombie.alert = true;
         zombie.growlTimer = 1.6 + state.rng() * 1.5;
@@ -137,6 +174,11 @@ export function updateZombies(state: SimState, dt: number, gunshotHeard: boolean
     const facePlayer = (rate: number): void => {
       zombie.yaw = approachAngle(zombie.yaw, Math.atan2(dirX, dirZ), Math.min(1, dt * rate));
     };
+
+    if (!sees && dist > reach + 0.05) {
+      searchPlayer(state, zombie, dt);
+      continue;
+    }
 
     if (zombie.ranged) {
       if (zombie.spitCooldown <= 0 && los && dist >= 3 && dist <= 11) {
@@ -166,7 +208,9 @@ export function updateZombies(state: SimState, dt: number, gunshotHeard: boolean
       tryZombieAttack(state, zombie);
     } else {
       const flow = tileFlowDir(state, zombie.x, zombie.z, state.playerX, state.playerZ);
-      moveZombie(state, zombie, flow.x, flow.z, dt);
+      // Mengepung: sebagian menyerang dari kiri, sebagian dari kanan.
+      const side = dist < 5 && dist > 1.8 ? (zombie.id % 2 === 0 ? 0.7 : -0.7) : 0;
+      moveZombie(state, zombie, flow.x - flow.z * side, flow.z + flow.x * side, dt);
     }
   }
 
