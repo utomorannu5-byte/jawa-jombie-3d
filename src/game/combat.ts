@@ -1,4 +1,4 @@
-import { AMMO_DROP_CHANCE, BULLET_BODY_DAMAGE, BULLET_HEAD_DAMAGE, DEATH_ANIM_TIME, EYE_HEIGHT, FIRE_COOLDOWN, MAX_ACTIVE_IMPACTS, MAX_ACTIVE_TRACERS, MELEE_ARC_COS, MELEE_COOLDOWN, MELEE_DAMAGE, MELEE_RANGE, PLAYER_INVULN_TIME, SHOOT_RANGE } from './config';
+import { AMMO_DROP_CHANCE, BULLET_BODY_DAMAGE, BULLET_HEAD_DAMAGE, CLIP_SIZE, PELLET_COUNT, PELLET_SPREAD, RELOAD_TIME, DEATH_ANIM_TIME, EYE_HEIGHT, FIRE_COOLDOWN, MAX_ACTIVE_IMPACTS, MAX_ACTIVE_TRACERS, MELEE_ARC_COS, MELEE_COOLDOWN, MELEE_DAMAGE, MELEE_RANGE, PLAYER_INVULN_TIME, SHOOT_RANGE } from './config';
 import { collidesWithWalls, raycastMaze } from './maze';
 import { showToast } from './toast';
 import { type ImpactKind, type SimState, type Zombie } from './types';
@@ -132,87 +132,79 @@ export function applyZombieDamage(state: SimState, zombie: Zombie, damage: numbe
   }
 }
 
-export function tryFire(state: SimState): boolean {
-  if (state.shotCooldown > 0) return false;
+export function tryReload(state: SimState): void {
+  if (state.reloadTimer > 0 || state.clip >= CLIP_SIZE || state.ammo <= 0) return;
+  state.reloadTimer = RELOAD_TIME;
+  state.soundEvents.push('reload');
+}
 
-  if (state.ammo <= 0) {
+export function updateReload(state: SimState, dt: number): void {
+  if (state.reloadTimer <= 0) return;
+  state.reloadTimer = Math.max(0, state.reloadTimer - dt);
+  if (state.reloadTimer > 0) return;
+  const loaded = Math.min(CLIP_SIZE - state.clip, state.ammo);
+  state.clip += loaded;
+  state.ammo -= loaded;
+}
+
+export function tryFire(state: SimState): boolean {
+  if (state.shotCooldown > 0 || state.reloadTimer > 0) return false;
+
+  if (state.clip <= 0) {
     state.soundEvents.push('empty');
     showToast(state, 'Amunisi habis!', 1.4);
     return false;
   }
 
-  state.ammo -= 1;
+  state.clip -= 1;
   state.shotsFired += 1;
   state.shotCooldown = FIRE_COOLDOWN;
   state.soundEvents.push('shoot');
 
-  const dir = getViewDirection(state);
-  const wallHit = raycastMaze(
-    state.maze,
-    state.playerX,
-    EYE_HEIGHT,
-    state.playerZ,
-    dir.x,
-    dir.y,
-    dir.z,
-    SHOOT_RANGE,
-  );
-  const wallDistance = wallHit ? wallHit.distance : SHOOT_RANGE;
-  const target = findShotTarget(
-    state,
-    state.playerX,
-    EYE_HEIGHT,
-    state.playerZ,
-    dir.x,
-    dir.y,
-    dir.z,
-    wallDistance,
-  );
-
-  let endDistance = wallDistance;
-  if (target) {
-    endDistance = target.t;
-    const hx = state.playerX + dir.x * target.t;
-    const hy = EYE_HEIGHT + dir.y * target.t;
-    const hz = state.playerZ + dir.z * target.t;
-    spawnImpact(state, hx, hy, hz, -dir.x, -dir.y, -dir.z, 'blood', 0.26);
-    applyZombieDamage(
-      state,
-      target.zombie,
-      target.head ? BULLET_HEAD_DAMAGE : BULLET_BODY_DAMAGE,
-      target.head,
-    );
-  } else if (wallHit) {
-    spawnImpact(
-      state,
-      wallHit.x + wallHit.nx * 0.02,
-      wallHit.y + wallHit.ny * 0.02,
-      wallHit.z + wallHit.nz * 0.02,
-      wallHit.nx,
-      wallHit.ny,
-      wallHit.nz,
-      'spark',
-      0.2,
-    );
-  }
-
+  const aim = getViewDirection(state);
   const rightX = Math.cos(state.playerYaw);
   const rightZ = -Math.sin(state.playerYaw);
-  const tracerTtl = 0.07;
-  state.tracers.push({
-    fromX: state.playerX + rightX * 0.16 + dir.x * 0.55,
-    fromY: EYE_HEIGHT - 0.14 + dir.y * 0.55,
-    fromZ: state.playerZ + rightZ * 0.16 + dir.z * 0.55,
-    toX: state.playerX + dir.x * endDistance,
-    toY: EYE_HEIGHT + dir.y * endDistance,
-    toZ: state.playerZ + dir.z * endDistance,
-    ttl: tracerTtl,
-    maxTtl: tracerTtl,
-  });
+  // Damage per zombie dijumlahkan dulu agar suara kena hanya sekali.
+  const hits = new Map<Zombie, { damage: number; head: boolean }>();
+
+  for (let i = 0; i < PELLET_COUNT; i++) {
+    const x = aim.x + (state.rng() - 0.5) * 2 * PELLET_SPREAD;
+    const y = aim.y + (state.rng() - 0.5) * 2 * PELLET_SPREAD;
+    const z = aim.z + (state.rng() - 0.5) * 2 * PELLET_SPREAD;
+    const len = Math.hypot(x, y, z);
+    const dir = { x: x / len, y: y / len, z: z / len };
+
+    const wall = raycastMaze(state.maze, state.playerX, EYE_HEIGHT, state.playerZ, dir.x, dir.y, dir.z, SHOOT_RANGE);
+    const wallDistance = wall ? wall.distance : SHOOT_RANGE;
+    const target = findShotTarget(state, state.playerX, EYE_HEIGHT, state.playerZ, dir.x, dir.y, dir.z, wallDistance);
+    const end = target ? target.t : wallDistance;
+
+    if (target) {
+      const hit = hits.get(target.zombie) ?? { damage: 0, head: false };
+      hit.damage += target.head ? BULLET_HEAD_DAMAGE : BULLET_BODY_DAMAGE;
+      hit.head ||= target.head;
+      hits.set(target.zombie, hit);
+      spawnImpact(state, state.playerX + dir.x * end, EYE_HEIGHT + dir.y * end, state.playerZ + dir.z * end, -dir.x, -dir.y, -dir.z, 'blood', 0.26);
+    } else if (wall) {
+      spawnImpact(state, wall.x + wall.nx * 0.02, wall.y + wall.ny * 0.02, wall.z + wall.nz * 0.02, wall.nx, wall.ny, wall.nz, 'spark', 0.2);
+    }
+
+    state.tracers.push({
+      fromX: state.playerX + rightX * 0.16 + dir.x * 0.55,
+      fromY: EYE_HEIGHT - 0.14 + dir.y * 0.55,
+      fromZ: state.playerZ + rightZ * 0.16 + dir.z * 0.55,
+      toX: state.playerX + dir.x * end,
+      toY: EYE_HEIGHT + dir.y * end,
+      toZ: state.playerZ + dir.z * end,
+      ttl: 0.07,
+      maxTtl: 0.07,
+    });
+  }
+
+  for (const [zombie, hit] of hits) applyZombieDamage(state, zombie, hit.damage, hit.head);
   if (state.tracers.length > MAX_ACTIVE_TRACERS) {
     state.tracers.splice(0, state.tracers.length - MAX_ACTIVE_TRACERS);
   }
-
   return true;
 }
 

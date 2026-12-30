@@ -69,6 +69,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
             <select data-role="set-quality"><option value="high">Tinggi</option><option value="medium">Sedang</option><option value="low">Rendah</option></select>
           </label>
           <label>Volume <input type="range" min="0" max="1" step="0.05" data-role="set-volume"></label>
+          <label>Bisukan suara <input type="checkbox" data-role="set-muted"></label>
           <label>Sensitivitas mouse <input type="range" min="0.3" max="2.5" step="0.1" data-role="set-sensitivity"></label>
           <label>Kurangi guncangan &amp; kilatan <input type="checkbox" data-role="set-reduce"></label>
           <button type="button" data-role="new-game">Mulai baru</button>
@@ -77,6 +78,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Gerak</span>
           <span><kbd>Mouse</kbd> Lihat</span>
           <span><kbd>Klik kiri</kbd> Tembak</span>
+          <span><kbd>R</kbd> Reload</span>
           <span><kbd>F</kbd> Pisau</span>
           <span><kbd>E</kbd> Buka pintu</span>
           <span><kbd>M</kbd> Perbesar peta</span>
@@ -120,12 +122,14 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const difficulty = q<HTMLSelectElement>('set-difficulty');
   const quality = q<HTMLSelectElement>('set-quality');
   const volume = q<HTMLInputElement>('set-volume');
+  const muted = q<HTMLInputElement>('set-muted');
   const sensitivity = q<HTMLInputElement>('set-sensitivity');
   const reduce = q<HTMLInputElement>('set-reduce');
   const bestEl = q('best');
   difficulty.value = settings.difficulty;
   quality.value = settings.quality;
   volume.value = String(settings.volume);
+  muted.checked = settings.muted;
   sensitivity.value = String(settings.sensitivity);
   reduce.checked = settings.reduceEffects;
   // Klik di panel pengaturan tidak boleh memulai permainan.
@@ -133,6 +137,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   difficulty.addEventListener('change', () => callbacks.onSettings({ difficulty: difficulty.value as Difficulty }));
   quality.addEventListener('change', () => callbacks.onSettings({ quality: quality.value as GraphicsQuality }));
   volume.addEventListener('input', () => callbacks.onSettings({ volume: Number(volume.value) }));
+  muted.addEventListener('change', () => callbacks.onSettings({ muted: muted.checked }));
   sensitivity.addEventListener('input', () => callbacks.onSettings({ sensitivity: Number(sensitivity.value) }));
   reduce.addEventListener('change', () => callbacks.onSettings({ reduceEffects: reduce.checked }));
   q('new-game').addEventListener('click', () => {
@@ -157,7 +162,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const fillResult = (state: SimState): void => {
     setText(resTime, formatTime(state.elapsed));
     setText(resKills, `${state.zombiesKilled} / ${state.zombieCount}`);
-    setText(resAmmo, `${state.ammo} peluru`);
+    setText(resAmmo, `${state.ammo + state.clip} peluru`);
     setText(resBoxes, `${state.ammoBoxesCollected} / ${state.ammoBoxes.length}`);
     setText(resShots, `${state.shotsFired}`);
   };
@@ -223,7 +228,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
       hpFill.classList.toggle('danger', hpRatio <= 0.3);
       hpEl.classList.toggle('danger-text', hpRatio <= 0.3);
 
-      setText(ammoEl, `${state.ammo} / ${state.maxAmmo}`);
+      setText(ammoEl, state.reloadTimer > 0 ? `Reload... | ${state.ammo}` : `${state.clip} | ${state.ammo}`);
       setText(keyEl, state.hasKey ? 'Dibawa' : 'Belum');
       keyEl.classList.toggle('found', state.hasKey);
 

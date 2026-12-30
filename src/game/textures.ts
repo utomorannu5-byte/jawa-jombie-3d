@@ -1,15 +1,9 @@
 import * as THREE from 'three';
 import { createRng } from './maze';
 
-export interface SurfaceTextures {
-  map: THREE.CanvasTexture;
-  bumpMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-}
-
 export type DecalKind = 'puddle' | 'moss' | 'blood' | 'grime';
 
-const SIZE = 512;
+const SURFACE_SIZE = 256;
 const DECAL_SIZE = 256;
 
 interface CanvasPair {
@@ -30,21 +24,16 @@ function clampByte(value: number): number {
   return Math.max(0, Math.min(255, Math.round(value)));
 }
 
-function gray(value: number): string {
-  const v = clampByte(value);
-  return `rgb(${v}, ${v}, ${v})`;
-}
-
 function rgb(r: number, g: number, b: number): string {
   return `rgb(${clampByte(r)}, ${clampByte(g)}, ${clampByte(b)})`;
 }
 
-function surfaceTexture(canvas: HTMLCanvasElement, srgb: boolean): THREE.CanvasTexture {
+function surfaceTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
-  if (srgb) texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
 }
 
@@ -55,21 +44,6 @@ function decalTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
   texture.anisotropy = 4;
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
-}
-
-/** Tambahkan grain halus ke seluruh kanal RGB kanvas. */
-function addGrain(ctx: CanvasRenderingContext2D, rng: () => number, amount: number): void {
-  const width = ctx.canvas.width;
-  const height = ctx.canvas.height;
-  const image = ctx.getImageData(0, 0, width, height);
-  const data = image.data;
-  for (let i = 0; i < data.length; i += 4) {
-    const n = (rng() - 0.5) * 2 * amount;
-    data[i] = clampByte(data[i] + n);
-    data[i + 1] = clampByte(data[i + 1] + n);
-    data[i + 2] = clampByte(data[i + 2] + n);
-  }
-  ctx.putImageData(image, 0, 0);
 }
 
 /** Gradien radial lembut; rx/ry membentuk elips. */
@@ -94,363 +68,239 @@ function softBlob(
   ctx.restore();
 }
 
-function packTextures(color: CanvasPair, height: CanvasPair, rough: CanvasPair): SurfaceTextures {
-  return {
-    map: surfaceTexture(color.canvas, true),
-    bumpMap: surfaceTexture(height.canvas, false),
-    roughnessMap: surfaceTexture(rough.canvas, false),
-  };
+/** Stud plastik ringan: highlight kiri-atas dan bayangan kanan-bawah. */
+function drawStud(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  lightAlpha: number,
+  darkAlpha: number,
+): void {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(255, 255, 255, ${lightAlpha * 0.35})`;
+  ctx.fill();
+  ctx.lineWidth = Math.max(1, r * 0.24);
+  ctx.strokeStyle = `rgba(255, 255, 255, ${lightAlpha})`;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, Math.PI * 0.95, Math.PI * 1.75);
+  ctx.stroke();
+  ctx.strokeStyle = `rgba(0, 0, 0, ${darkAlpha})`;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, Math.PI * -0.08, Math.PI * 0.72);
+  ctx.stroke();
 }
 
-/** Dinding bata batu: albedo, bump, dan roughness dari tata letak yang sama. */
-export function createWallTextures(seed: number): SurfaceTextures {
+/** Dinding blok batu tua bergaya Roblox: 2×4 blok ber-bevel dengan stud aus, lumut, dan retakan. */
+export function createWallTexture(seed: number): THREE.CanvasTexture {
   const rng = createRng(seed);
-  const rows = 8;
-  const cols = 4;
-  const color = makeCanvas(SIZE);
-  const height = makeCanvas(SIZE);
-  const rough = makeCanvas(SIZE);
+  const { canvas, ctx } = makeCanvas(SURFACE_SIZE);
+  const cols = 2;
+  const rows = 4;
+  const blockW = SURFACE_SIZE / cols;
+  const blockH = SURFACE_SIZE / rows;
+  const mortar = 5;
 
-  color.ctx.fillStyle = 'rgb(18, 17, 21)';
-  color.ctx.fillRect(0, 0, SIZE, SIZE);
-  height.ctx.fillStyle = gray(34);
-  height.ctx.fillRect(0, 0, SIZE, SIZE);
-  rough.ctx.fillStyle = gray(240);
-  rough.ctx.fillRect(0, 0, SIZE, SIZE);
-
-  const rowH = SIZE / rows;
-  const brickW = SIZE / cols;
-  const gap = 6;
+  ctx.fillStyle = 'rgb(11, 13, 17)';
+  ctx.fillRect(0, 0, SURFACE_SIZE, SURFACE_SIZE);
 
   for (let row = 0; row < rows; row++) {
-    const offset = row % 2 === 0 ? 0 : -brickW / 2;
-    const y = row * rowH;
-    const params: Array<{ shade: number; warm: number; cool: number; h: number; r: number }> = [];
-    for (let i = 0; i < cols; i++) {
-      params.push({
-        shade: 78 + rng() * 30,
-        warm: rng() * 16 - 4,
-        cool: rng() * 10,
-        h: 155 + rng() * 50,
-        r: 138 + rng() * 46,
-      });
-    }
+    const offset = row % 2 === 0 ? 0 : -blockW / 2;
+    const shades: number[] = [];
+    for (let col = 0; col < cols; col++) shades.push(50 + rng() * 22);
 
     for (let col = -1; col <= cols; col++) {
-      const idx = ((col % cols) + cols) % cols;
-      const p = params[idx];
-      const x = col * brickW + offset;
-      const bx = x + gap / 2;
-      const by = y + gap / 2;
-      const bw = brickW - gap;
-      const bh = rowH - gap;
+      const shade = shades[((col % cols) + cols) % cols];
+      const bx = col * blockW + offset + mortar / 2;
+      const by = row * blockH + mortar / 2;
+      const w = blockW - mortar;
+      const h = blockH - mortar;
 
-      // Albedo bata dengan gradasi vertikal halus.
-      const grad = color.ctx.createLinearGradient(0, by, 0, by + bh);
-      const r = p.shade + p.warm + 6;
-      const g = p.shade + 2;
-      const b = p.shade - 4 + p.cool;
-      grad.addColorStop(0, rgb(r + 8, g + 8, b + 8));
-      grad.addColorStop(0.5, rgb(r, g, b));
-      grad.addColorStop(1, rgb(r - 10, g - 10, b - 8));
-      color.ctx.fillStyle = grad;
-      color.ctx.fillRect(bx, by, bw, bh);
+      const grad = ctx.createLinearGradient(0, by, 0, by + h);
+      grad.addColorStop(0, rgb(shade + 8, shade + 18, shade + 28));
+      grad.addColorStop(1, rgb(shade - 6, shade + 2, shade + 10));
+      ctx.fillStyle = grad;
+      ctx.fillRect(bx, by, w, h);
 
-      color.ctx.save();
-      color.ctx.beginPath();
-      color.ctx.rect(bx, by, bw, bh);
-      color.ctx.clip();
+      // Bevel tipis: highlight kiri-atas, bayangan kanan-bawah.
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+      ctx.fillRect(bx, by, w, 3);
+      ctx.fillRect(bx, by, 3, h);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.fillRect(bx, by + h - 3, w, 3);
+      ctx.fillRect(bx + w - 3, by, 3, h);
 
-      // Bercak gelap/terang dan goresan batu.
-      for (let k = 0; k < 3; k++) {
-        const sx = bx + rng() * bw;
-        const sy = by + rng() * bh;
-        const sr = 8 + rng() * 24;
-        const dark = rng() < 0.6;
-        const gr = color.ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
-        gr.addColorStop(0, dark ? 'rgba(8, 10, 12, 0.34)' : 'rgba(200, 192, 174, 0.12)');
-        gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        color.ctx.fillStyle = gr;
-        color.ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
-      }
-      color.ctx.strokeStyle = 'rgba(0, 0, 0, 0.24)';
-      color.ctx.lineWidth = 1;
-      for (let k = 0; k < 2; k++) {
-        const sx = bx + rng() * bw;
-        const sy = by + rng() * bh;
-        color.ctx.beginPath();
-        color.ctx.moveTo(sx, sy);
-        color.ctx.lineTo(sx + (rng() - 0.5) * 34, sy + (rng() - 0.5) * 18);
-        color.ctx.stroke();
-      }
-      color.ctx.restore();
-
-      // Bevel: sisi atas lebih terang, bawah lebih gelap.
-      color.ctx.fillStyle = 'rgba(255, 238, 210, 0.10)';
-      color.ctx.fillRect(bx, by, bw, 3);
-      color.ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-      color.ctx.fillRect(bx, by + bh - 4, bw, 4);
-      color.ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
-      color.ctx.fillRect(bx, by, 3, bh);
-      color.ctx.fillStyle = 'rgba(255, 238, 210, 0.05)';
-      color.ctx.fillRect(bx + bw - 2, by, 2, bh);
-
-      // Height map: bata menonjol dengan tepi miring dan lubang kecil.
-      height.ctx.fillStyle = gray(p.h);
-      height.ctx.fillRect(bx, by, bw, bh);
-      const hg = height.ctx.createLinearGradient(0, by, 0, by + bh);
-      hg.addColorStop(0, 'rgba(255, 255, 255, 0.18)');
-      hg.addColorStop(0.18, 'rgba(255, 255, 255, 0)');
-      hg.addColorStop(0.8, 'rgba(0, 0, 0, 0)');
-      hg.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
-      height.ctx.fillStyle = hg;
-      height.ctx.fillRect(bx, by, bw, bh);
-      height.ctx.save();
-      height.ctx.beginPath();
-      height.ctx.rect(bx, by, bw, bh);
-      height.ctx.clip();
-      for (let k = 0; k < 4; k++) {
-        const px = bx + rng() * bw;
-        const py = by + rng() * bh;
-        const pr = 3 + rng() * 9;
-        softBlob(height.ctx, px, py, pr, pr, '0, 0, 0', 0.28);
-      }
-      height.ctx.restore();
-
-      // Roughness map: bata sedikit lebih halus dari mortar, bervariasi per bata.
-      rough.ctx.fillStyle = gray(p.r);
-      rough.ctx.fillRect(bx, by, bw, bh);
+      // Sisa stud Roblox yang sudah aus.
+      drawStud(ctx, bx + w / 2, by + h / 2, Math.min(w, h) * 0.09, 0.12, 0.2);
     }
   }
 
-  // Bercak lembap dan lumut yang melintasi beberapa bata.
-  for (let i = 0; i < 4; i++) {
-    const cx = 70 + rng() * (SIZE - 140);
-    const cy = 70 + rng() * (SIZE - 140);
-    const rx = 60 + rng() * 90;
-    const ry = 50 + rng() * 90;
-    softBlob(color.ctx, cx, cy, rx, ry, '16, 30, 20', 0.34);
-    softBlob(color.ctx, cx, cy, rx * 0.7, ry * 0.7, '34, 54, 28', 0.22);
-    softBlob(rough.ctx, cx, cy, rx, ry, '64, 64, 64', 0.6);
-    softBlob(height.ctx, cx, cy, rx * 0.8, ry * 0.8, '0, 0, 0', 0.18);
+  // Patina kusam: lumut, rembesan kotor, dan retakan rambatan.
+  for (let i = 0; i < 5; i++) {
+    const cx = 24 + rng() * (SURFACE_SIZE - 48);
+    const cy = 24 + rng() * (SURFACE_SIZE - 48);
+    const rx = 30 + rng() * 55;
+    const ry = 24 + rng() * 46;
+    softBlob(ctx, cx, cy, rx, ry, '10, 16, 10', 0.32);
+    softBlob(ctx, cx, cy, rx * 0.65, ry * 0.65, '32, 44, 24', 0.18);
   }
-  for (let i = 0; i < 18; i++) {
-    const cx = 20 + rng() * (SIZE - 40);
-    const cy = 20 + rng() * (SIZE - 40);
-    const r = 6 + rng() * 16;
-    softBlob(color.ctx, cx, cy, r, r * (0.6 + rng() * 0.6), '42, 68, 30', 0.3);
+  for (let i = 0; i < 10; i++) {
+    const cx = rng() * SURFACE_SIZE;
+    const cy = rng() * SURFACE_SIZE;
+    const r = 5 + rng() * 13;
+    softBlob(ctx, cx, cy, r, r * 0.8, '30, 44, 22', 0.24);
   }
-
-  // Retakan panjang.
   for (let i = 0; i < 3; i++) {
-    let x = 40 + rng() * (SIZE - 80);
-    let y = 30 + rng() * (SIZE - 60);
-    color.ctx.strokeStyle = 'rgba(6, 7, 9, 0.55)';
-    height.ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
-    color.ctx.lineWidth = 1.4;
-    height.ctx.lineWidth = 1.6;
-    color.ctx.beginPath();
-    height.ctx.beginPath();
-    color.ctx.moveTo(x, y);
-    height.ctx.moveTo(x, y);
+    let x = 24 + rng() * (SURFACE_SIZE - 48);
+    let y = 20 + rng() * (SURFACE_SIZE - 40);
+    ctx.strokeStyle = 'rgba(4, 5, 7, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
     for (let seg = 0; seg < 5; seg++) {
-      x += (rng() - 0.5) * 50 + 12;
-      y += 14 + rng() * 26;
-      color.ctx.lineTo(x, y);
-      height.ctx.lineTo(x, y);
+      x += (rng() - 0.5) * 34;
+      y += 8 + rng() * 18;
+      ctx.lineTo(x, y);
     }
-    color.ctx.stroke();
-    height.ctx.stroke();
+    ctx.stroke();
   }
 
-  addGrain(color.ctx, rng, 8);
-  addGrain(height.ctx, rng, 12);
-  addGrain(rough.ctx, rng, 10);
-
-  return packTextures(color, height, rough);
+  return surfaceTexture(canvas);
 }
 
-/** Lantai ubin batu besar dengan celah kotor, lumut, dan genangan tipis. */
-export function createFloorTextures(seed: number): SurfaceTextures {
+/** Lantai ubin baseplate tua: 4×4 ubin dengan 2×2 stud aus, lumut di sela, dan noda. */
+export function createFloorTexture(seed: number): THREE.CanvasTexture {
   const rng = createRng(seed);
+  const { canvas, ctx } = makeCanvas(SURFACE_SIZE);
   const tiles = 4;
-  const color = makeCanvas(SIZE);
-  const height = makeCanvas(SIZE);
-  const rough = makeCanvas(SIZE);
+  const tileSize = SURFACE_SIZE / tiles;
+  const seam = 3;
 
-  color.ctx.fillStyle = 'rgb(17, 16, 18)';
-  color.ctx.fillRect(0, 0, SIZE, SIZE);
-  height.ctx.fillStyle = gray(28);
-  height.ctx.fillRect(0, 0, SIZE, SIZE);
-  rough.ctx.fillStyle = gray(242);
-  rough.ctx.fillRect(0, 0, SIZE, SIZE);
-
-  const tileSize = SIZE / tiles;
-  const gap = 8;
+  ctx.fillStyle = 'rgb(12, 15, 20)';
+  ctx.fillRect(0, 0, SURFACE_SIZE, SURFACE_SIZE);
 
   for (let row = 0; row < tiles; row++) {
     for (let col = 0; col < tiles; col++) {
-      const bx = col * tileSize + gap / 2;
-      const by = row * tileSize + gap / 2;
-      const bw = tileSize - gap;
-      const bh = tileSize - gap;
+      const shade = 64 + rng() * 20;
+      const bx = col * tileSize + seam / 2;
+      const by = row * tileSize + seam / 2;
+      const w = tileSize - seam;
+      const h = tileSize - seam;
 
-      const shade = 64 + rng() * 32;
-      const warm = rng() * 12 - 3;
-      const cool = rng() * 12;
-      const grad = color.ctx.createLinearGradient(bx, by, bx + bw, by + bh);
-      grad.addColorStop(0, rgb(shade + warm + 8, shade + 4, shade - 2 + cool));
-      grad.addColorStop(0.55, rgb(shade + warm + 2, shade + 1, shade - 5 + cool));
-      grad.addColorStop(1, rgb(shade + warm - 10, shade - 8, shade - 10 + cool));
-      color.ctx.fillStyle = grad;
-      color.ctx.fillRect(bx, by, bw, bh);
+      const grad = ctx.createLinearGradient(0, by, 0, by + h);
+      grad.addColorStop(0, rgb(shade + 6, shade + 15, shade + 25));
+      grad.addColorStop(1, rgb(shade - 8, shade - 2, shade + 8));
+      ctx.fillStyle = grad;
+      ctx.fillRect(bx, by, w, h);
 
-      color.ctx.save();
-      color.ctx.beginPath();
-      color.ctx.rect(bx, by, bw, bh);
-      color.ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+      ctx.fillRect(bx, by, w, 2);
+      ctx.fillRect(bx, by, 2, h);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.fillRect(bx, by + h - 2, w, 2);
+      ctx.fillRect(bx + w - 2, by, 2, h);
 
-      // Noda tanah dan keausan.
-      for (let k = 0; k < 5; k++) {
-        const sx = bx + rng() * bw;
-        const sy = by + rng() * bh;
-        const sr = 12 + rng() * 46;
-        const dark = rng() < 0.62;
-        const gr = color.ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
-        gr.addColorStop(0, dark ? 'rgba(12, 10, 8, 0.34)' : 'rgba(176, 168, 150, 0.1)');
-        gr.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        color.ctx.fillStyle = gr;
-        color.ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+      const studStep = tileSize / 2;
+      for (let sy = 0; sy < 2; sy++) {
+        for (let sx = 0; sx < 2; sx++) {
+          const cx = col * tileSize + studStep * (sx + 0.5);
+          const cy = row * tileSize + studStep * (sy + 0.5);
+          drawStud(ctx, cx, cy, 6, 0.13, 0.22);
+        }
       }
-
-      // Goresan dan retak halus.
-      color.ctx.strokeStyle = 'rgba(8, 8, 10, 0.34)';
-      color.ctx.lineWidth = 1;
-      for (let k = 0; k < 2; k++) {
-        const sx = bx + rng() * bw;
-        const sy = by + rng() * bh;
-        color.ctx.beginPath();
-        color.ctx.moveTo(sx, sy);
-        color.ctx.lineTo(sx + (rng() - 0.5) * 70, sy + (rng() - 0.5) * 70);
-        color.ctx.stroke();
-      }
-      color.ctx.restore();
-
-      // Tepi ubin: highlight tipis dan bayangan sisi.
-      color.ctx.fillStyle = 'rgba(230, 220, 198, 0.08)';
-      color.ctx.fillRect(bx, by, bw, 3);
-      color.ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-      color.ctx.fillRect(bx, by + bh - 4, bw, 4);
-      color.ctx.fillRect(bx, by, 3, bh);
-      color.ctx.fillStyle = 'rgba(255, 240, 214, 0.05)';
-      color.ctx.fillRect(bx + bw - 2, by, 2, bh);
-
-      // Height: ubin rata dengan permukaan sedikit acak dan tepi miring.
-      height.ctx.fillStyle = gray(176 + rng() * 26);
-      height.ctx.fillRect(bx, by, bw, bh);
-      const hg = height.ctx.createLinearGradient(bx, by, bx + bw, by + bh);
-      hg.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
-      hg.addColorStop(0.25, 'rgba(255, 255, 255, 0)');
-      hg.addColorStop(0.8, 'rgba(0, 0, 0, 0)');
-      hg.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
-      height.ctx.fillStyle = hg;
-      height.ctx.fillRect(bx, by, bw, bh);
-      height.ctx.save();
-      height.ctx.beginPath();
-      height.ctx.rect(bx, by, bw, bh);
-      height.ctx.clip();
-      for (let k = 0; k < 6; k++) {
-        const px = bx + rng() * bw;
-        const py = by + rng() * bh;
-        const pr = 4 + rng() * 14;
-        softBlob(height.ctx, px, py, pr, pr, '0, 0, 0', 0.22);
-      }
-      height.ctx.restore();
-
-      rough.ctx.fillStyle = gray(156 + rng() * 48);
-      rough.ctx.fillRect(bx, by, bw, bh);
     }
   }
 
-  // Lumut di sela ubin dan area lembap yang lebih mengkilap.
-  for (let i = 0; i < 5; i++) {
-    const cx = 50 + rng() * (SIZE - 100);
-    const cy = 50 + rng() * (SIZE - 100);
-    const rx = 50 + rng() * 80;
-    const ry = 40 + rng() * 80;
-    softBlob(color.ctx, cx, cy, rx, ry, '14, 22, 15', 0.4);
-    softBlob(color.ctx, cx, cy, rx * 0.55, ry * 0.55, '38, 58, 30', 0.2);
-    softBlob(rough.ctx, cx, cy, rx, ry, '58, 58, 58', 0.7);
-    softBlob(height.ctx, cx, cy, rx * 0.6, ry * 0.6, '0, 0, 0', 0.14);
+  // Genangan kotor, lumut di celah ubin, dan goresan.
+  for (let i = 0; i < 4; i++) {
+    const cx = 32 + rng() * (SURFACE_SIZE - 64);
+    const cy = 32 + rng() * (SURFACE_SIZE - 64);
+    const rx = 34 + rng() * 54;
+    const ry = 28 + rng() * 48;
+    softBlob(ctx, cx, cy, rx, ry, '8, 12, 14', 0.34);
+    softBlob(ctx, cx, cy, rx * 0.6, ry * 0.6, '28, 40, 22', 0.16);
   }
-  for (let i = 0; i < 28; i++) {
-    const edge = Math.floor(rng() * 4) * (SIZE / tiles) + (rng() - 0.5) * 10;
-    const along = rng() * SIZE;
-    const cx = edge;
-    const cy = along;
-    const r = 5 + rng() * 14;
-    softBlob(color.ctx, cx, cy, r * 1.5, r * 0.8, '36, 58, 28', 0.28);
+  for (let i = 0; i < 14; i++) {
+    const edge = Math.floor(rng() * 4) * tileSize + (rng() - 0.5) * 8;
+    const along = rng() * SURFACE_SIZE;
+    const r = 4 + rng() * 10;
+    softBlob(ctx, edge, along, r * 1.4, r * 0.7, '28, 42, 20', 0.24);
+  }
+  for (let i = 0; i < 4; i++) {
+    const sx = rng() * SURFACE_SIZE;
+    const sy = rng() * SURFACE_SIZE;
+    ctx.strokeStyle = 'rgba(4, 6, 8, 0.4)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx + (rng() - 0.5) * 50, sy + (rng() - 0.5) * 50);
+    ctx.stroke();
   }
 
-  addGrain(color.ctx, rng, 9);
-  addGrain(height.ctx, rng, 14);
-  addGrain(rough.ctx, rng, 12);
-
-  return packTextures(color, height, rough);
+  return surfaceTexture(canvas);
 }
 
-/** Plafon batu kapur gelap dengan noda dan retakan halus. */
-export function createCeilingTextures(seed: number): SurfaceTextures {
+/** Plafon panel batu gelap: 4×4 panel ber-bevel dengan stud aus, jelaga, dan retakan. */
+export function createCeilingTexture(seed: number): THREE.CanvasTexture {
   const rng = createRng(seed);
-  const color = makeCanvas(SIZE);
-  const height = makeCanvas(SIZE);
-  const rough = makeCanvas(SIZE);
+  const { canvas, ctx } = makeCanvas(SURFACE_SIZE);
+  const tiles = 4;
+  const tileSize = SURFACE_SIZE / tiles;
+  const seam = 4;
 
-  color.ctx.fillStyle = 'rgb(25, 26, 31)';
-  color.ctx.fillRect(0, 0, SIZE, SIZE);
-  height.ctx.fillStyle = gray(140);
-  height.ctx.fillRect(0, 0, SIZE, SIZE);
-  rough.ctx.fillStyle = gray(238);
-  rough.ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.fillStyle = 'rgb(7, 9, 13)';
+  ctx.fillRect(0, 0, SURFACE_SIZE, SURFACE_SIZE);
 
-  // Bercak besar kapur dan jelaga.
-  for (let i = 0; i < 46; i++) {
-    const cx = rng() * SIZE;
-    const cy = rng() * SIZE;
-    const rx = 30 + rng() * 90;
-    const ry = 20 + rng() * 70;
-    const warm = rng() < 0.5;
-    softBlob(color.ctx, cx, cy, rx, ry, warm ? '52, 44, 34' : '30, 36, 44', 0.24);
-    softBlob(height.ctx, cx, cy, rx * 0.8, ry * 0.8, warm ? '255, 255, 255' : '0, 0, 0', 0.12);
-  }
+  for (let row = 0; row < tiles; row++) {
+    for (let col = 0; col < tiles; col++) {
+      const shade = 32 + rng() * 12;
+      const bx = col * tileSize + seam / 2;
+      const by = row * tileSize + seam / 2;
+      const w = tileSize - seam;
+      const h = tileSize - seam;
 
-  // Retakan bercabang.
-  for (let i = 0; i < 7; i++) {
-    let x = rng() * SIZE;
-    let y = rng() * SIZE;
-    color.ctx.strokeStyle = 'rgba(4, 5, 7, 0.5)';
-    height.ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
-    color.ctx.lineWidth = 1 + rng() * 1.2;
-    height.ctx.lineWidth = 1.5;
-    color.ctx.beginPath();
-    height.ctx.beginPath();
-    color.ctx.moveTo(x, y);
-    height.ctx.moveTo(x, y);
-    for (let seg = 0; seg < 6; seg++) {
-      x += (rng() - 0.5) * 70;
-      y += (rng() - 0.5) * 70;
-      color.ctx.lineTo(x, y);
-      height.ctx.lineTo(x, y);
+      const grad = ctx.createLinearGradient(0, by, 0, by + h);
+      grad.addColorStop(0, rgb(shade + 5, shade + 10, shade + 17));
+      grad.addColorStop(1, rgb(shade - 5, shade - 2, shade + 5));
+      ctx.fillStyle = grad;
+      ctx.fillRect(bx, by, w, h);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+      ctx.fillRect(bx, by, w, 2);
+      ctx.fillRect(bx, by, 2, h);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.fillRect(bx, by + h - 2, w, 2);
+      ctx.fillRect(bx + w - 2, by, 2, h);
+
+      drawStud(ctx, bx + w / 2, by + h / 2, 6, 0.09, 0.2);
     }
-    color.ctx.stroke();
-    height.ctx.stroke();
   }
 
-  addGrain(color.ctx, rng, 7);
-  addGrain(height.ctx, rng, 16);
-  addGrain(rough.ctx, rng, 10);
+  // Jelaga dan rembesan air di plafon.
+  for (let i = 0; i < 6; i++) {
+    const cx = rng() * SURFACE_SIZE;
+    const cy = rng() * SURFACE_SIZE;
+    const rx = 28 + rng() * 56;
+    const ry = 20 + rng() * 46;
+    softBlob(ctx, cx, cy, rx, ry, rng() < 0.55 ? '3, 4, 6' : '34, 28, 20', 0.3);
+  }
+  for (let i = 0; i < 4; i++) {
+    let x = rng() * SURFACE_SIZE;
+    let y = rng() * SURFACE_SIZE;
+    ctx.strokeStyle = 'rgba(2, 3, 4, 0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let seg = 0; seg < 5; seg++) {
+      x += (rng() - 0.5) * 42;
+      y += (rng() - 0.5) * 42;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
 
-  return packTextures(color, height, rough);
+  return surfaceTexture(canvas);
 }
 
 function scatterDroplets(

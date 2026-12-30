@@ -20,14 +20,17 @@ gameRenderer.reduceEffects = settings.reduceEffects;
 const input = new GameInput(app);
 const audio = new GameAudio();
 audio.setVolume(settings.volume);
+audio.setMuted(settings.muted);
+audio.setReduceEffects(settings.reduceEffects);
 
 function newGame(): void {
+  audio.stopAll();
   gameRenderer.dispose();
   state = newState();
   gameRenderer = new GameRenderer(app, state, settings.quality);
   gameRenderer.reduceEffects = settings.reduceEffects;
   accumulator = 0;
-  pendingShoot = pendingInteract = pendingMelee = pendingToggleMap = false;
+  pendingShoot = pendingInteract = pendingMelee = pendingReload = pendingToggleMap = false;
   hudController.reset();
 }
 
@@ -45,6 +48,8 @@ const hudController = createHud(hud, {
     Object.assign(settings, patch);
     saveSettings(settings);
     audio.setVolume(settings.volume);
+    audio.setMuted(settings.muted);
+    audio.setReduceEffects(settings.reduceEffects);
     gameRenderer.reduceEffects = settings.reduceEffects;
     if (patch.quality) gameRenderer.setQuality(settings.quality);
     if (patch.difficulty) newGame();
@@ -58,6 +63,7 @@ let rafId = 0;
 let pendingShoot = false;
 let pendingInteract = false;
 let pendingMelee = false;
+let pendingReload = false;
 let pendingToggleMap = false;
 
 function frame(now: number): void {
@@ -70,6 +76,7 @@ function frame(now: number): void {
   pendingShoot = pendingShoot || currentInput.shoot;
   pendingInteract = pendingInteract || currentInput.interact;
   pendingMelee = pendingMelee || currentInput.melee;
+  pendingReload = pendingReload || currentInput.reload;
   pendingToggleMap = pendingToggleMap || currentInput.toggleMap;
   currentInput.lookDX *= settings.sensitivity;
   currentInput.lookDY *= settings.sensitivity;
@@ -80,14 +87,17 @@ function frame(now: number): void {
     currentInput.shoot = pendingShoot;
     currentInput.interact = pendingInteract;
     currentInput.melee = pendingMelee;
+    currentInput.reload = pendingReload;
     pendingShoot = false;
     pendingInteract = false;
     pendingMelee = false;
+    pendingReload = false;
 
     stepSimulation(state, currentInput, FIXED_DT);
     currentInput.shoot = false;
     currentInput.interact = false;
     currentInput.melee = false;
+    currentInput.reload = false;
     accumulator -= FIXED_DT;
   }
 
@@ -110,6 +120,13 @@ function frame(now: number): void {
   }
 
   const locked = input.isPointerLocked();
+  const moving =
+    locked &&
+    state.status === 'playing' &&
+    (currentInput.forward || currentInput.backward || currentInput.left || currentInput.right);
+  audio.update(clampedDt, moving, state.playerHp / Math.max(1, state.playerMaxHp));
+  if (locked && state.status === 'playing') audio.updateWorld(clampedDt, state);
+  else audio.calm();
   gameRenderer.syncAndRender(state);
   hudController.update(state, locked, toggleMapNow && locked && state.status === 'playing');
   rafId = requestAnimationFrame(frame);
@@ -121,5 +138,6 @@ window.addEventListener('beforeunload', () => {
   cancelAnimationFrame(rafId);
   input.dispose();
   hudController.dispose();
+  audio.dispose();
   gameRenderer.dispose();
 });

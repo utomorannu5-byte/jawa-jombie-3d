@@ -11,6 +11,7 @@ export function isGraphicsQuality(value: unknown): value is GraphicsQuality {
 export interface Settings {
   difficulty: Difficulty;
   volume: number;
+  muted: boolean;
   sensitivity: number;
   reduceEffects: boolean;
   quality: GraphicsQuality;
@@ -34,9 +35,11 @@ function normalizeSettings(raw: unknown): Settings {
   const defaults: Settings = {
     difficulty: 'normal',
     volume: 1,
+    muted: false,
     sensitivity: 1,
     reduceEffects: false,
-    quality: 'high',
+    // Default Rendah: aman untuk iGPU ThinkPad X240; pemain bisa naik ke Sedang/Tinggi.
+    quality: 'low',
     best: {},
   };
   if (typeof raw !== 'object' || raw === null) return defaults;
@@ -46,6 +49,9 @@ function normalizeSettings(raw: unknown): Settings {
 
   if (typeof data.volume === 'number' && Number.isFinite(data.volume)) {
     defaults.volume = clamp(data.volume, 0, 1);
+  }
+  if (typeof data.muted === 'boolean') {
+    defaults.muted = data.muted;
   }
   if (typeof data.sensitivity === 'number' && Number.isFinite(data.sensitivity)) {
     defaults.sensitivity = clamp(data.sensitivity, MIN_SENSITIVITY, MAX_SENSITIVITY);

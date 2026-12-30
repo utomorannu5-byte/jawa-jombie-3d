@@ -13,6 +13,8 @@ export interface InputState {
   interact: boolean;
   /** true sekali pada frame ketika pemain menekan F (pisau). */
   melee: boolean;
+  /** true sekali saat R ditekan. */
+  reload: boolean;
   /** true sekali pada frame ketika pemain menekan M (perbesar peta). */
   toggleMap: boolean;
   pointerLocked: boolean;
@@ -38,7 +40,8 @@ export type SoundName =
   | 'zombieDeath'
   | 'spit'
   | 'acidHit'
-  | 'knife';
+  | 'knife'
+  | 'reload';
 
 export interface AmmoBox {
   id: number;
@@ -171,7 +174,11 @@ export interface SimState {
   playerHurtFlash: number;
   screenShake: number;
 
+  /** Peluru cadangan (di luar laras). */
   ammo: number;
+  clip: number;
+  /** Sisa waktu reload; 0 = tidak sedang reload. */
+  reloadTimer: number;
   maxAmmo: number;
   shotCooldown: number;
   shotsFired: number;

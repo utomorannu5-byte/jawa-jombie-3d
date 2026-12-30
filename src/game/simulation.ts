@@ -1,5 +1,5 @@
-import { tryFire, tryMelee } from './combat';
-import { FLOW_UPDATE_INTERVAL, LOOK_SENSITIVITY, MAX_AMMO, PITCH_LIMIT, PLAYER_MAX_HP, PLAYER_RADIUS, PLAYER_SPEED } from './config';
+import { tryFire, tryMelee, tryReload, updateReload } from './combat';
+import { CLIP_SIZE, FLOW_UPDATE_INTERVAL, LOOK_SENSITIVITY, MAX_AMMO, PITCH_LIMIT, PLAYER_MAX_HP, PLAYER_RADIUS, PLAYER_SPEED } from './config';
 import { DIFFICULTIES, type Difficulty } from './config';
 import { buildLevel, spawnZombies } from './level';
 import { collidesWithWalls, computeTileDistances, createRng, generateMaze, getOpenDirections, tileToWorld, worldToTile } from './maze';
@@ -54,7 +54,9 @@ export function createInitialState(
     playerHurtFlash: 0,
     screenShake: 0,
 
-    ammo: startAmmo,
+    ammo: startAmmo - CLIP_SIZE,
+    clip: CLIP_SIZE,
+    reloadTimer: 0,
     maxAmmo: MAX_AMMO,
     shotCooldown: 0,
     shotsFired: 0,
@@ -169,8 +171,16 @@ export function stepSimulation(state: SimState, input: InputState, dt: number): 
   markVisited(state);
 
   let shotFired = false;
+  updateReload(state, dt);
   if (input.shoot) shotFired = tryFire(state);
-  if (input.melee) tryMelee(state);
+  if (input.melee) {
+    state.reloadTimer = 0; // Pisau membatalkan reload.
+    tryMelee(state);
+  }
+  // Reload manual (R), atau otomatis saat laras kosong.
+  if (input.reload || (state.clip === 0 && state.shotCooldown === 0 && !input.melee && state.meleeCooldown === 0)) {
+    tryReload(state);
+  }
 
   updateZombies(state, dt, shotFired);
   updateProjectiles(state, dt);

@@ -13,15 +13,20 @@ export type Difficulty = keyof typeof DIFFICULTIES;
 
 export const FIXED_DT = 1 / 60;
 export const EYE_HEIGHT = 1.7;
-export const FIRE_COOLDOWN = 0.22;
+export const FIRE_COOLDOWN = 0.55;
+/** Shotgun laras ganda: isi 2, reload 2 peluru sekaligus. */
+export const CLIP_SIZE = 2;
+export const RELOAD_TIME = 1.2;
+export const PELLET_COUNT = 6;
+export const PELLET_SPREAD = 0.055;
 export const MAX_AMMO = 40;
 export const AMMO_PER_BOX = 5;
 export const SHOOT_RANGE = 40;
 
 export const PLAYER_MAX_HP = 100;
 export const PLAYER_RADIUS = 0.4;
-export const BULLET_BODY_DAMAGE = 10;
-export const BULLET_HEAD_DAMAGE = 20;
+export const BULLET_BODY_DAMAGE = 5;
+export const BULLET_HEAD_DAMAGE = 9;
 export const MELEE_RANGE = 1.9;
 export const MELEE_DAMAGE = 10;
 export const MELEE_COOLDOWN = 0.6;

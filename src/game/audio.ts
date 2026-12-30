@@ -1,15 +1,40 @@
-import type { SoundName } from './types';
+import { hasLineOfSight } from './maze';
+import type { SimState, SoundName } from './types';
 
-/** Efek suara sederhana dengan WebAudio (tanpa file aset). */
+/** Efek suara, langkah kaki, dan detak jantung prosedural dengan WebAudio (tanpa file aset). */
 export class GameAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private volume = 1;
+  private muted = false;
+  private reduceEffects = false;
   private noiseBuffer: AudioBuffer | null = null;
+  private active = new Set<AudioScheduledSourceNode>();
+  private footstepTimer = 0;
+  private heartbeatTimer = 0;
+  private stepFlip = false;
+  private out: AudioNode | null = null;
+  private droneOn = false;
+  private tension: GainNode | null = null;
+  private dripTimer = 3;
+  private vocalTimers = new Map<number, number>();
 
   public setVolume(volume: number): void {
     this.volume = volume;
-    if (this.master) this.master.gain.value = volume;
+    this.applyMasterGain();
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.applyMasterGain();
+  }
+
+  public setReduceEffects(reduce: boolean): void {
+    this.reduceEffects = reduce;
+  }
+
+  private applyMasterGain(): void {
+    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
   }
 
   public resume(): void {
@@ -24,11 +49,50 @@ export class GameAudio {
         return;
       }
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.volume;
+      this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.ctx.destination);
+      // Gema ruang bawah tanah: impuls derau yang meluruh.
+      const rate = this.ctx.sampleRate;
+      const impulse = this.ctx.createBuffer(2, Math.floor(rate * 1.8), rate);
+      for (let c = 0; c < 2; c++) {
+        const d = impulse.getChannelData(c);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+      }
+      const reverb = this.ctx.createConvolver();
+      reverb.buffer = impulse;
+      const wet = this.ctx.createGain();
+      wet.gain.value = 0.25;
+      this.master.connect(reverb).connect(wet).connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
+    }
+  }
+
+  /** Hentikan semua node aktif (dipakai saat newGame agar tidak ada bunyi sisa). */
+  public stopAll(): void {
+    for (const node of this.active) {
+      try {
+        node.stop();
+      } catch {
+        /* node mungkin belum mulai */
+      }
+      node.disconnect();
+    }
+    this.active.clear();
+    this.droneOn = false;
+    this.tension = null;
+    this.vocalTimers.clear();
+    this.footstepTimer = 0;
+    this.heartbeatTimer = 0;
+  }
+
+  public dispose(): void {
+    this.stopAll();
+    if (this.ctx) {
+      void this.ctx.close().catch(() => undefined);
+      this.ctx = null;
+      this.master = null;
     }
   }
 
@@ -41,6 +105,14 @@ export class GameAudio {
       this.noiseBuffer = buffer;
     }
     return this.noiseBuffer;
+  }
+
+  private track(node: AudioScheduledSourceNode): void {
+    this.active.add(node);
+    node.addEventListener('ended', () => {
+      this.active.delete(node);
+      node.disconnect();
+    });
   }
 
   private tone(
@@ -63,9 +135,10 @@ export class GameAudio {
     gain.gain.setValueAtTime(0.0001, t0);
     gain.gain.exponentialRampToValueAtTime(volume, t0 + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-    osc.connect(gain).connect(this.master ?? ctx.destination);
+    osc.connect(gain).connect(this.out ?? this.master ?? ctx.destination);
     osc.start(t0);
     osc.stop(t0 + duration + 0.02);
+    this.track(osc);
   }
 
   private noise(
@@ -85,20 +158,221 @@ export class GameAudio {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(volume, t0);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-    source.connect(filter).connect(gain).connect(this.master ?? ctx.destination);
+    source.connect(filter).connect(gain).connect(this.out ?? this.master ?? ctx.destination);
     source.start(t0);
     source.stop(t0 + duration + 0.02);
+    this.track(source);
+  }
+
+  /** Stinger disonan singkat untuk momen bahaya. */
+  private stinger(ctx: AudioContext): void {
+    // Mode tenang: tanpa stinger kejutan.
+    if (this.reduceEffects) return;
+    const scale = this.reduceEffects ? 0.55 : 1;
+    const t0 = ctx.currentTime;
+    for (const [freq, detune] of [
+      [220, 0],
+      [233.1, 12],
+      [349.2, -10],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t0);
+      osc.detune.setValueAtTime(detune, t0);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1400, t0);
+      filter.frequency.exponentialRampToValueAtTime(300, t0 + 0.55);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.11 * scale, t0 + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
+      osc.connect(filter).connect(gain).connect(this.master ?? ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.62);
+      this.track(osc);
+    }
+  }
+
+  private footstep(ctx: AudioContext, alternate: boolean): void {
+    const scale = this.reduceEffects ? 0.75 : 1;
+    const base = alternate ? 0.92 : 1.08;
+    // "Tap" sepatu di batu: noise mid-band + thud rendah.
+    this.noise(ctx, 0, 0.075, 0.17 * scale, 'bandpass', 850 * base);
+    this.tone(ctx, 'sine', 190 * base, 85 * base, 0, 0.08, 0.15 * scale);
+    this.tone(ctx, 'triangle', 320 * base, 150 * base, 0, 0.05, 0.05 * scale);
+  }
+
+  /** Detak jantung "lub-dub"; dipanggil saat HP pemain menurun. */
+  private heartbeat(ctx: AudioContext): void {
+    const scale = this.reduceEffects ? 0.7 : 1;
+    this.tone(ctx, 'sine', 145, 62, 0, 0.14, 0.5 * scale);
+    this.tone(ctx, 'triangle', 150, 70, 0, 0.1, 0.16 * scale);
+    this.tone(ctx, 'sine', 125, 52, 0.16, 0.16, 0.38 * scale);
+  }
+
+  /** Redam musik ketegangan saat jeda atau permainan selesai. */
+  public calm(): void {
+    if (this.ctx && this.tension) this.tension.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
+  }
+
+  /** Dengung lorong, tetesan air, dan erangan 3D dari posisi zombie. */
+  public updateWorld(dt: number, state: SimState): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || ctx.state !== 'running' || !this.master) return;
+
+    if (!this.droneOn) {
+      this.droneOn = true;
+      for (const freq of [55, 58.3]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        gain.gain.value = this.reduceEffects ? 0.02 : 0.05;
+        osc.connect(gain).connect(this.master);
+        osc.start();
+        this.track(osc);
+      }
+    }
+
+    if (!this.tension) {
+      this.tension = ctx.createGain();
+      this.tension.gain.value = 0;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 700;
+      filter.connect(this.tension).connect(this.master);
+      for (const freq of [110, 116.5, 164.8]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = freq;
+        osc.connect(filter);
+        osc.start();
+        this.track(osc);
+      }
+    }
+    // Makin dekat zombie yang mengejar, makin keras.
+    let nearest = Infinity;
+    for (const z of state.zombies) {
+      if (z.alive && z.alert) nearest = Math.min(nearest, Math.hypot(z.x - state.playerX, z.z - state.playerZ));
+    }
+    const level = this.reduceEffects ? 0 : Math.max(0, 1 - nearest / 12) * 0.06;
+    this.tension.gain.setTargetAtTime(level, ctx.currentTime, 0.8);
+
+    this.dripTimer -= dt;
+    if (this.dripTimer <= 0) {
+      this.dripTimer = 2 + Math.random() * 6;
+      const f = 900 + Math.random() * 700;
+      this.tone(ctx, 'sine', f, f * 1.8, 0, 0.07, 0.05);
+      this.tone(ctx, 'sine', f, f * 1.8, 0.19, 0.07, 0.015);
+    }
+
+    const l = ctx.listener;
+    const fx = -Math.sin(state.playerYaw);
+    const fz = -Math.cos(state.playerYaw);
+    if (l.positionX) {
+      l.positionX.value = state.playerX;
+      l.positionZ.value = state.playerZ;
+      l.forwardX.value = fx;
+      l.forwardZ.value = fz;
+    } else {
+      l.setPosition(state.playerX, 0, state.playerZ);
+      l.setOrientation(fx, 0, fz, 0, 1, 0);
+    }
+
+    for (const z of state.zombies) {
+      if (!z.alive) continue;
+      const wait = (this.vocalTimers.get(z.id) ?? Math.random() * 3) - dt;
+      if (wait > 0) {
+        this.vocalTimers.set(z.id, wait);
+        continue;
+      }
+      this.vocalTimers.set(z.id, (z.alert ? 2 : 5) + Math.random() * 3);
+      const panner = ctx.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.refDistance = 2;
+      panner.rolloffFactor = 1.3;
+      if (panner.positionX) {
+        panner.positionX.value = z.x;
+        panner.positionZ.value = z.z;
+      } else {
+        panner.setPosition(z.x, 0, z.z);
+      }
+      // Terhalang dinding = suara teredam.
+      const muffle = ctx.createBiquadFilter();
+      muffle.type = 'lowpass';
+      const clear = hasLineOfSight(state.maze, z.x, z.z, state.playerX, state.playerZ);
+      muffle.frequency.value = clear ? 3000 : 350;
+      muffle.connect(panner).connect(this.master);
+      const pitch = z.type === 'brute' ? 0.65 : z.type === 'runner' || z.type === 'crawler' ? 1.35 : 1;
+      const p = pitch * (0.9 + Math.random() * 0.2);
+      this.out = muffle;
+      this.tone(ctx, 'sawtooth', 118 * p, 68 * p, 0, 0.8, 0.28);
+      this.tone(ctx, 'sawtooth', 109 * p, 74 * p, 0.07, 0.7, 0.2);
+      this.noise(ctx, 0, 0.55, 0.14, 'bandpass', 500 * p);
+      this.out = null;
+      window.setTimeout(() => panner.disconnect(), 1500);
+    }
+  }
+
+  /**
+   * Dipanggil tiap frame dari main.ts. Mengatur langkah kaki saat bergerak
+   * dan detak jantung yang makin cepat saat HP menurun.
+   */
+  public update(dt: number, moving: boolean, hpRatio: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted) return;
+    if (ctx.state === 'suspended') {
+      // Chrome bisa menangguhkan context setelah reload; coba lanjutkan lagi.
+      void ctx.resume();
+      return;
+    }
+    if (ctx.state !== 'running') return;
+
+    if (moving) {
+      this.footstepTimer -= dt;
+      if (this.footstepTimer <= 0) {
+        this.footstep(ctx, this.stepFlip);
+        this.stepFlip = !this.stepFlip;
+        this.footstepTimer = 0.42;
+      }
+    } else {
+      this.footstepTimer = 0;
+    }
+
+    if (hpRatio < 0.6) {
+      this.heartbeatTimer -= dt;
+      if (this.heartbeatTimer <= 0) {
+        this.heartbeat(ctx);
+        const clamped = Math.max(0, hpRatio) / 0.6;
+        this.heartbeatTimer = 0.22 + clamped * 0.85;
+      }
+    } else {
+      this.heartbeatTimer = 0;
+    }
   }
 
   public play(name: SoundName): void {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
+    if (!ctx || this.muted) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+      return;
+    }
+    if (ctx.state !== 'running') return;
 
     switch (name) {
       case 'shoot':
-        this.noise(ctx, 0, 0.14, 0.35, 'lowpass', 1400);
+        this.noise(ctx, 0, 0.35, 0.55, 'lowpass', 1100);
         this.tone(ctx, 'sine', 150, 55, 0, 0.13, 0.45);
         this.tone(ctx, 'square', 320, 90, 0, 0.06, 0.08);
+        break;
+      case 'reload':
+        // Buka laras, masukkan 2 selongsong, tutup.
+        this.noise(ctx, 0, 0.06, 0.2, 'bandpass', 1500);
+        this.tone(ctx, 'square', 520, 300, 0.45, 0.05, 0.09);
+        this.tone(ctx, 'square', 540, 310, 0.65, 0.05, 0.09);
+        this.noise(ctx, 1.05, 0.09, 0.3, 'lowpass', 2200);
         break;
       case 'empty':
         this.tone(ctx, 'square', 1200, 900, 0, 0.035, 0.06);
@@ -137,6 +411,7 @@ export class GameAudio {
         this.tone(ctx, 'sawtooth', 220, 110, 0.3, 0.5, 0.16);
         this.tone(ctx, 'sine', 110, 55, 0.6, 0.7, 0.24);
         this.noise(ctx, 0.6, 0.6, 0.12, 'lowpass', 300);
+        this.stinger(ctx);
         break;
       case 'hit':
         this.noise(ctx, 0, 0.05, 0.16, 'bandpass', 2600);
@@ -150,15 +425,18 @@ export class GameAudio {
         this.tone(ctx, 'sawtooth', 190, 85, 0, 0.26, 0.3);
         this.noise(ctx, 0, 0.18, 0.3, 'lowpass', 500);
         this.tone(ctx, 'sine', 70, 45, 0, 0.3, 0.34);
+        this.stinger(ctx);
         break;
       case 'groan':
-        this.tone(ctx, 'sawtooth', 118, 72, 0, 0.62, 0.12);
-        this.tone(ctx, 'sawtooth', 104, 63, 0.08, 0.56, 0.09);
-        this.noise(ctx, 0, 0.55, 0.08, 'lowpass', 420);
+        // Diganti erangan 3D di updateWorld().
         break;
       case 'zombieAttack':
-        this.noise(ctx, 0, 0.16, 0.24, 'bandpass', 520);
-        this.tone(ctx, 'sawtooth', 210, 90, 0, 0.18, 0.18);
+        // Geraman karakter zombie saat mulai menyerang.
+        this.tone(ctx, 'sawtooth', 270, 115, 0, 0.42, 0.32);
+        this.tone(ctx, 'sawtooth', 185, 86, 0.03, 0.38, 0.26);
+        this.noise(ctx, 0, 0.22, 0.34, 'bandpass', 900);
+        this.noise(ctx, 0.02, 0.3, 0.18, 'lowpass', 480);
+        this.stinger(ctx);
         break;
       case 'zombieDeath':
         this.tone(ctx, 'sawtooth', 165, 48, 0, 0.6, 0.18);
@@ -167,6 +445,7 @@ export class GameAudio {
       case 'spit':
         this.noise(ctx, 0, 0.2, 0.16, 'bandpass', 950);
         this.tone(ctx, 'triangle', 460, 210, 0, 0.18, 0.12);
+        this.stinger(ctx);
         break;
       case 'acidHit':
         this.noise(ctx, 0, 0.2, 0.2, 'highpass', 1400);

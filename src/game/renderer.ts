@@ -1,29 +1,32 @@
 import * as THREE from 'three';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { createNormalMap, createRoughnessMap } from './surface-maps';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createRng, getDeadEndCells, tileToWorld, type Maze } from './maze';
-import { DEATH_ANIM_TIME, EYE_HEIGHT, FIRE_COOLDOWN } from './simulation';
+import { DEATH_ANIM_TIME, EYE_HEIGHT, FIRE_COOLDOWN, RELOAD_TIME } from './simulation';
 import { AtmosphereParticles, type TorchEmitter } from './particles';
 import {
-  createCeilingTextures,
+  createCeilingTexture,
   createDecalTexture,
-  createFloorTextures,
+  createFloorTexture,
   createMistTexture,
-  createWallTextures,
+  createWallTexture,
 } from './textures';
 import type { Impact, SimState, ZombieType } from './types';
 import type { GraphicsQuality } from '../settings';
 
-const MAX_TORCH_LIGHTS = 10;
+const MAX_TORCH_LIGHTS = 6;
 const MAX_TRACERS = 48;
 const MAX_IMPACTS = 16;
 const MAX_IMPACT_BURST = 72;
 const MAX_MIST_PATCHES = 12;
 const MELEE_ANIM_TIME = 0.26;
-const FOG_COLOR = 0x060810;
+const FOG_COLOR = 0x05080d;
 const TORCH_SHADOW_INTERVAL = 0.05;
 
 interface QualityProfile {
@@ -53,8 +56,8 @@ const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
     pixelRatio: 2,
     msaa: 4,
     shadows: true,
-    flashlightShadowSize: 1024,
-    torchShadowCount: 2,
+    flashlightShadowSize: 2048,
+    torchShadowCount: 3,
     torchShadowSize: 512,
     embers: 56,
     emberRate: 2.4,
@@ -182,15 +185,20 @@ const GradeShader = {
 };
 
 interface Torch {
-  light: THREE.PointLight | null;
   x: number;
   z: number;
   baseIntensity: number;
   phase: number;
+  flicker: number;
   flameOuter: THREE.Mesh;
   flameInner: THREE.Mesh;
   core: THREE.Mesh;
   glow: THREE.Sprite;
+}
+
+interface TorchLightSlot {
+  light: THREE.PointLight;
+  torch: Torch | null;
 }
 
 interface MistPatch {
@@ -224,16 +232,28 @@ interface ZombieMat {
 interface ZombieVisual {
   group: THREE.Group;
   rig: THREE.Group;
+  lowerTorso: THREE.Group;
+  upperTorso: THREE.Group;
   head: THREE.Group;
-  jaw: THREE.Mesh;
-  armL: THREE.Group;
-  armR: THREE.Group;
-  forearmL: THREE.Group | null;
-  forearmR: THREE.Group | null;
-  legL: THREE.Group;
-  legR: THREE.Group;
+  jaw: THREE.Group;
+  leftUpperArm: THREE.Group;
+  leftLowerArm: THREE.Group;
+  leftHand: THREE.Group;
+  rightUpperArm: THREE.Group;
+  rightLowerArm: THREE.Group;
+  rightHand: THREE.Group;
+  leftUpperLeg: THREE.Group;
+  leftLowerLeg: THREE.Group;
+  leftFoot: THREE.Group;
+  rightUpperLeg: THREE.Group;
+  rightLowerLeg: THREE.Group;
+  rightFoot: THREE.Group;
   armBaseL: number;
   armBaseR: number;
+  armSpread: number;
+  crouch: number;
+  headTilt: number;
+  crawler: boolean;
   mats: ZombieMat[];
   lean: number;
   phase: number;
@@ -302,10 +322,11 @@ export class GameRenderer {
   private readonly viewCamera: THREE.PerspectiveCamera;
   private readonly flashlight: THREE.SpotLight;
   private readonly torches: Torch[] = [];
+  private readonly torchLights: TorchLightSlot[] = [];
   private readonly mists: MistPatch[] = [];
   private readonly particles: AtmosphereParticles;
   private readonly forwardVec = new THREE.Vector3();
-  private profile: QualityProfile = QUALITY_PROFILES.high;
+  private profile: QualityProfile = QUALITY_PROFILES.low;
   private lastRenderTime = 0;
   private lastTorchShadowTime = -1;
 
@@ -346,11 +367,22 @@ export class GameRenderer {
   private readonly knifeGroup: THREE.Group;
   private readonly knifeArc: THREE.Mesh;
 
-  public reduceEffects = false;
+  private reduceEffectsValue = false;
 
-  constructor(container: HTMLElement, state: SimState, quality: GraphicsQuality = 'high') {
+  public get reduceEffects(): boolean {
+    return this.reduceEffectsValue;
+  }
+
+  public set reduceEffects(value: boolean) {
+    if (this.reduceEffectsValue === value) return;
+    this.reduceEffectsValue = value;
+    this.applyEffectToggles();
+  }
+
+  constructor(container: HTMLElement, state: SimState, quality: GraphicsQuality = 'low') {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PROFILES[quality].pixelRatio));
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), QUALITY_PROFILES[quality].pixelRatio);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(container.clientWidth, Math.max(container.clientHeight, 1));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
@@ -360,7 +392,7 @@ export class GameRenderer {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(FOG_COLOR);
-    this.scene.fog = new THREE.FogExp2(FOG_COLOR, 0.034);
+    this.scene.fog = new THREE.Fog(FOG_COLOR, 5, 28);
 
     this.camera = new THREE.PerspectiveCamera(
       75,
@@ -392,7 +424,7 @@ export class GameRenderer {
     this.glowTexture = createGlowTexture();
 
     // Cahaya lingkungan redup bernuansa biru dingin: suasana gelap, sisanya dari senter & obor.
-    this.scene.add(new THREE.HemisphereLight(0x6b80b2, 0x100d12, 0.33));
+    this.scene.add(new THREE.HemisphereLight(0x6f84b0, 0x120f16, 0.34));
 
     // Senter yang menempel di kamera dan membentuk bayangan dunia.
     const flashlight = new THREE.SpotLight(0xfff1d4, 48, 32, 0.52, 0.6, 1.3);
@@ -498,17 +530,22 @@ export class GameRenderer {
 
   /** Ubah kualitas grafis saat bermain tanpa membuat ulang permainan. */
   public setQuality(quality: GraphicsQuality): void {
+    // Bangun ulang zombie agar kehalusan geometri ikut kualitas baru.
+    for (const visual of this.zombieVisuals?.values() ?? []) this.destroyObject(visual.group);
+    this.zombieVisuals?.clear();
     const profile = QUALITY_PROFILES[quality];
     this.profile = profile;
 
-    const dpr = Math.min(window.devicePixelRatio || 1, profile.pixelRatio);
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), profile.pixelRatio);
     if (Math.abs(this.renderer.getPixelRatio() - dpr) > 0.001) {
       this.renderer.setPixelRatio(dpr);
     }
 
+    this.renderer.shadowMap.enabled = profile.shadows;
     this.ensureComposer(profile.msaa);
+    this.applyDetail();
     if (this.bloomPass) {
-      this.bloomPass.enabled = profile.bloom;
+      this.bloomPass.enabled = profile.bloom && !this.reduceEffects;
       this.bloomPass.strength = profile.bloomStrength;
       this.bloomPass.radius = profile.bloomRadius;
       this.bloomPass.threshold = profile.bloomThreshold;
@@ -519,23 +556,31 @@ export class GameRenderer {
     if (profile.shadows) {
       this.applyShadowMapSize(this.flashlight, profile.flashlightShadowSize);
     }
-    for (const torch of this.torches) {
-      if (!torch.light) continue;
-      torch.light.castShadow = false;
+    for (const { light } of this.torchLights) {
+      light.castShadow = false;
       if (profile.shadows) {
-        this.applyShadowMapSize(torch.light, profile.torchShadowSize);
+        this.applyShadowMapSize(light, profile.torchShadowSize);
       }
     }
     this.lastTorchShadowTime = -1;
 
+    this.applyEffectToggles();
+    for (const mist of this.mists) mist.mesh.visible = profile.mist;
+  }
+
+  /** Terapkan budget partikel & bloom mengikuti preset dan reduceEffects. */
+  private applyEffectToggles(): void {
+    const profile = this.profile;
+    if (this.bloomPass) {
+      this.bloomPass.enabled = profile.bloom && !this.reduceEffects;
+    }
     this.particles.setBudget({
       embers: profile.embers,
       emberRate: profile.emberRate,
       smoke: profile.smoke,
       smokeRate: profile.smokeRate,
-      dust: profile.dust,
+      dust: this.reduceEffects ? 0 : profile.dust,
     });
-    for (const mist of this.mists) mist.mesh.visible = profile.mist;
   }
 
   private applyShadowMapSize(light: THREE.SpotLight | THREE.PointLight, size: number): void {
@@ -560,10 +605,28 @@ export class GameRenderer {
     composer.addPass(new RenderPass(this.scene, this.camera));
     const viewPass = new RenderPass(this.viewScene, this.viewCamera);
     viewPass.clear = false;
+    if (samples >= 4) {
+      // Ambient occlusion khusus kualitas Tinggi, sebelum senjata digambar.
+      const ao = new GTAOPass(this.scene, this.camera, 1, 1);
+      ao.updateGtaoMaterial({ radius: 0.5, thickness: 1, scale: 1.2 });
+      ao.blendIntensity = 0.85;
+      // Sprite dan permukaan transparan tidak ikut dihitung AO.
+      const hooked = ao as unknown as { overrideVisibility(): void };
+      const hideDefault = hooked.overrideVisibility.bind(ao);
+      hooked.overrideVisibility = (): void => {
+        hideDefault();
+        this.scene.traverse((o) => {
+          const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+          if ((o as THREE.Sprite).isSprite || mat?.transparent) o.visible = false;
+        });
+      };
+      composer.addPass(ao);
+      this.aoPass = ao;
+    }
     composer.addPass(viewPass);
 
     const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.5, 0.85);
-    bloomPass.enabled = this.profile.bloom;
+    bloomPass.enabled = this.profile.bloom && !this.reduceEffects;
     composer.addPass(bloomPass);
 
     const outputPass = new OutputPass();
@@ -579,8 +642,12 @@ export class GameRenderer {
     this.composerSamples = samples;
   }
 
+  private aoPass: GTAOPass | null = null;
+
   private disposeComposer(): void {
     this.composer?.dispose();
+    this.aoPass?.dispose();
+    this.aoPass = null;
     this.bloomPass?.dispose();
     this.outputPass?.dispose();
     this.gradePass?.dispose();
@@ -642,18 +709,29 @@ export class GameRenderer {
     return sprite;
   }
 
+  private surfaces: { mat: THREE.MeshStandardMaterial; normal: THREE.Texture; rough: THREE.Texture; base: number }[] = [];
+
+  /** Rendah: warna saja. Sedang: + normal map. Tinggi: + roughness map. */
+  private applyDetail(): void {
+    const msaa = this.profile.msaa;
+    for (const s of this.surfaces) {
+      s.mat.normalMap = msaa >= 2 ? s.normal : null;
+      s.mat.roughnessMap = msaa >= 4 ? s.rough : null;
+      // roughnessMap dikalikan dengan roughness, jadi basisnya dinaikkan.
+      s.mat.roughness = msaa >= 4 ? 1 : s.base;
+      s.mat.needsUpdate = true;
+    }
+  }
+
   private buildDungeon(maze: Maze): void {
-    const wallTex = createWallTextures((maze.seed ^ 0x9e3779b9) >>> 0);
-    const floorTex = createFloorTextures((maze.seed ^ 0x51ed270b) >>> 0);
-    const ceilingTex = createCeilingTextures((maze.seed ^ 0x3c6ef372) >>> 0);
+    const wallTex = createWallTexture((maze.seed ^ 0x9e3779b9) >>> 0);
+    const floorTex = createFloorTexture((maze.seed ^ 0x51ed270b) >>> 0);
+    const ceilingTex = createCeilingTexture((maze.seed ^ 0x3c6ef372) >>> 0);
 
     const wallGeo = new THREE.BoxGeometry(maze.tileSize, maze.wallHeight, maze.tileSize);
     const wallMat = new THREE.MeshStandardMaterial({
-      map: wallTex.map,
-      bumpMap: wallTex.bumpMap,
-      bumpScale: 0.05,
-      roughnessMap: wallTex.roughnessMap,
-      roughness: 1,
+      map: wallTex,
+      roughness: 0.82,
       metalness: 0.02,
     });
 
@@ -688,17 +766,12 @@ export class GameRenderer {
 
     const worldSize = maze.width * maze.tileSize;
 
-    for (const tex of [floorTex.map, floorTex.bumpMap, floorTex.roughnessMap]) {
-      tex.repeat.set(maze.width, maze.height);
-    }
+    floorTex.repeat.set(maze.width, maze.height);
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(worldSize, worldSize),
       new THREE.MeshStandardMaterial({
-        map: floorTex.map,
-        bumpMap: floorTex.bumpMap,
-        bumpScale: 0.035,
-        roughnessMap: floorTex.roughnessMap,
-        roughness: 1,
+        map: floorTex,
+        roughness: 0.78,
         metalness: 0.04,
       }),
     );
@@ -706,17 +779,12 @@ export class GameRenderer {
     floor.receiveShadow = true;
     this.scene.add(floor);
 
-    for (const tex of [ceilingTex.map, ceilingTex.bumpMap, ceilingTex.roughnessMap]) {
-      tex.repeat.set(maze.width, maze.height);
-    }
+    ceilingTex.repeat.set(maze.width, maze.height);
     const ceiling = new THREE.Mesh(
       new THREE.PlaneGeometry(worldSize, worldSize),
       new THREE.MeshStandardMaterial({
-        map: ceilingTex.map,
-        bumpMap: ceilingTex.bumpMap,
-        bumpScale: 0.04,
-        roughnessMap: ceilingTex.roughnessMap,
-        roughness: 1,
+        map: ceilingTex,
+        roughness: 0.9,
         metalness: 0,
       }),
     );
@@ -724,6 +792,13 @@ export class GameRenderer {
     ceiling.position.y = maze.wallHeight;
     ceiling.receiveShadow = true;
     this.scene.add(ceiling);
+
+    for (const mesh of [wallMesh, floor, ceiling]) {
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      const map = mat.map as THREE.CanvasTexture;
+      this.surfaces.push({ mat, normal: createNormalMap(map, 2), rough: createRoughnessMap(map, mat.roughness), base: mat.roughness });
+    }
+    this.applyDetail();
 
     this.buildDecals(maze);
     this.buildMist(maze);
@@ -925,33 +1000,33 @@ export class GameRenderer {
       group.add(pole, cup, flameOuter, flameInner, core, glow);
       this.scene.add(group);
 
-      const torchIndex = this.torches.length;
-      let light: THREE.PointLight | null = null;
-      const baseIntensity = 16;
-      if (torchIndex < MAX_TORCH_LIGHTS) {
-        light = new THREE.PointLight(0xff9d45, baseIntensity, 16, 1.8);
-        light.position.set(x, 2.2, z);
-        light.shadow.mapSize.set(512, 512);
-        light.shadow.camera.near = 0.15;
-        light.shadow.camera.far = 15;
-        light.shadow.bias = -0.0025;
-        light.shadow.normalBias = 0.05;
-        light.shadow.autoUpdate = false;
-        light.shadow.needsUpdate = true;
-        this.scene.add(light);
-      }
-
       this.torches.push({
-        light,
         x,
         z,
-        baseIntensity,
-        phase: torchIndex * 1.7,
+        baseIntensity: 16,
+        phase: this.torches.length * 1.7,
+        flicker: 1,
         flameOuter,
         flameInner,
         core,
         glow,
       });
+    }
+
+    // Pool lampu: hanya obor terdekat yang memakai PointLight aktif agar shader tetap ringan.
+    for (let i = 0; i < Math.min(MAX_TORCH_LIGHTS, this.torches.length); i++) {
+      const light = new THREE.PointLight(0xff9d45, 0, 16, 1.8);
+      light.position.set(0, 2.2, 0);
+      light.shadow.mapSize.set(512, 512);
+      light.shadow.camera.near = 0.15;
+      light.shadow.camera.far = 15;
+      light.shadow.bias = -0.0025;
+      light.shadow.normalBias = 0.05;
+      light.shadow.autoUpdate = false;
+      light.shadow.needsUpdate = true;
+      light.visible = false;
+      this.scene.add(light);
+      this.torchLights.push({ light, torch: null });
     }
   }
 
@@ -1101,17 +1176,18 @@ export class GameRenderer {
   } {
     // Material viewmodel: selalu tampil di atas dunia (tidak menembus dinding).
     const viewMat = (color: number, metalness: number, roughness: number): THREE.MeshStandardMaterial => {
-      const mat = new THREE.MeshStandardMaterial({ color, metalness, roughness });
+      const mat = new THREE.MeshStandardMaterial({ color, metalness, roughness, flatShading: true });
       mat.depthTest = false;
       mat.depthWrite = false;
       return mat;
     };
-    const bodyMat = viewMat(0x3b4252, 0.5, 0.4);
-    const slideMat = viewMat(0x566074, 0.65, 0.32);
-    const barrelMat = viewMat(0x242932, 0.75, 0.28);
-    const gripMat = viewMat(0x6b4a35, 0.1, 0.8);
-    const gripPanelMat = viewMat(0x46301f, 0.05, 0.9);
-    const sightMat = viewMat(0x161a21, 0.4, 0.5);
+    const bodyMat = viewMat(0x333a45, 0.45, 0.45);
+    const slideMat = viewMat(0x6b7688, 0.7, 0.3);
+    const barrelMat = viewMat(0x1a1f27, 0.8, 0.25);
+    const gripMat = viewMat(0x5a3825, 0.08, 0.85);
+    const gripPanelMat = viewMat(0x3a2417, 0.05, 0.92);
+    const sightMat = viewMat(0x0e1116, 0.35, 0.55);
+    const brassMat = viewMat(0xc9a227, 0.85, 0.3);
 
     const addPart = (
       geo: THREE.BufferGeometry,
@@ -1131,47 +1207,32 @@ export class GameRenderer {
     const group = new THREE.Group();
     group.position.copy(this.gunBase);
 
-    addPart(new THREE.BoxGeometry(0.12, 0.15, 0.44), bodyMat, group, 0, 0, 0);
-    addPart(new THREE.BoxGeometry(0.1, 0.036, 0.3), bodyMat, group, 0, -0.076, -0.14);
-    addPart(new THREE.BoxGeometry(0.085, 0.014, 0.13), bodyMat, group, 0, -0.145, 0.03);
-    addPart(new THREE.BoxGeometry(0.08, 0.065, 0.012), bodyMat, group, 0, -0.11, 0.09);
-    const trigger = addPart(new THREE.BoxGeometry(0.02, 0.06, 0.025), barrelMat, group, 0, -0.105, 0.02);
-    trigger.rotation.x = -0.2;
+    // Shotgun laras ganda (buka-patah).
+    const cyl = (r: number, len: number): THREE.CylinderGeometry => {
+      const geo = new THREE.CylinderGeometry(r, r, len, 14);
+      geo.rotateX(Math.PI / 2);
+      return geo;
+    };
 
-    // Laras, guide rod, dan ring moncong.
-    const barrel = addPart(new THREE.CylinderGeometry(0.027, 0.027, 0.24, 12), barrelMat, group, 0, 0.03, -0.32);
-    barrel.rotation.x = Math.PI / 2;
-    const muzzleRing = addPart(new THREE.CylinderGeometry(0.034, 0.034, 0.03, 12), sightMat, group, 0, 0.03, -0.435);
-    muzzleRing.rotation.x = Math.PI / 2;
-    const guideRod = addPart(new THREE.CylinderGeometry(0.012, 0.012, 0.17, 8), barrelMat, group, 0, -0.012, -0.3);
-    guideRod.rotation.x = Math.PI / 2;
+    // Receiver, pelatuk ganda, dan popor kayu.
+    addPart(new THREE.BoxGeometry(0.125, 0.1, 0.18), bodyMat, group, 0, 0, 0.04);
+    addPart(new THREE.BoxGeometry(0.022, 0.012, 0.12), barrelMat, group, 0, -0.11, 0.05);
+    addPart(new THREE.BoxGeometry(0.014, 0.05, 0.016), brassMat, group, 0, -0.075, 0.03);
+    addPart(new THREE.BoxGeometry(0.014, 0.05, 0.016), brassMat, group, 0, -0.075, 0.07);
+    const stock = addPart(new THREE.BoxGeometry(0.09, 0.1, 0.3), gripMat, group, 0, -0.06, 0.26);
+    stock.rotation.x = 0.28;
+    addPart(new THREE.BoxGeometry(0.095, 0.12, 0.03), gripPanelMat, group, 0, -0.105, 0.41);
 
-    // Grip berpanel dan magazine baseplate.
-    const grip = new THREE.Group();
-    grip.position.set(0, -0.16, 0.14);
-    grip.rotation.x = -0.25;
-    addPart(new THREE.BoxGeometry(0.105, 0.24, 0.13), gripMat, grip, 0, 0, 0);
-    addPart(new THREE.BoxGeometry(0.08, 0.17, 0.016), gripPanelMat, grip, 0, -0.005, 0.068);
-    addPart(new THREE.BoxGeometry(0.115, 0.024, 0.14), barrelMat, grip, 0, -0.128, 0);
-    group.add(grip);
-
-    // Hammer di belakang slide.
-    const hammer = addPart(new THREE.BoxGeometry(0.024, 0.05, 0.03), barrelMat, group, 0, 0.078, 0.218);
-    hammer.rotation.x = -0.45;
-
-    // Slide sebagai grup agar bisa mundur saat menembak (blowback).
+    // Laras berporos di depan receiver agar bisa dipatahkan saat reload.
     const slide = new THREE.Group();
-    slide.position.set(0, 0.105, 0);
-    addPart(new THREE.BoxGeometry(0.095, 0.055, 0.42), slideMat, slide, 0, 0, -0.02);
-    addPart(new THREE.BoxGeometry(0.04, 0.008, 0.085), barrelMat, slide, 0.02, 0.029, -0.03);
-    addPart(new THREE.BoxGeometry(0.012, 0.024, 0.028), sightMat, slide, 0, 0.04, -0.215);
-    addPart(new THREE.BoxGeometry(0.046, 0.02, 0.024), sightMat, slide, 0, 0.038, 0.155);
-    const serrationGeo = new THREE.BoxGeometry(0.006, 0.042, 0.011);
-    for (let i = 0; i < 5; i++) {
-      const z = 0.095 + i * 0.019;
-      addPart(serrationGeo, sightMat, slide, -0.049, 0, z);
-      addPart(serrationGeo, sightMat, slide, 0.049, 0, z);
+    slide.position.set(0, 0, -0.05);
+    for (const x of [-0.032, 0.032]) {
+      addPart(cyl(0.03, 0.5), slideMat, slide, x, 0.035, -0.25);
+      addPart(cyl(0.021, 0.006), sightMat, slide, x, 0.035, -0.503);
     }
+    addPart(new THREE.BoxGeometry(0.018, 0.012, 0.5), barrelMat, slide, 0, 0.068, -0.25);
+    addPart(new THREE.BoxGeometry(0.012, 0.016, 0.012), brassMat, slide, 0, 0.08, -0.49);
+    addPart(new THREE.BoxGeometry(0.11, 0.055, 0.2), gripMat, slide, 0, -0.012, -0.14);
     group.add(slide);
 
     const muzzleFlash = new THREE.Sprite(
@@ -1186,7 +1247,7 @@ export class GameRenderer {
         toneMapped: false,
       }),
     );
-    muzzleFlash.position.set(0, 0.03, -0.5);
+    muzzleFlash.position.set(0, 0.035, -0.58);
     muzzleFlash.scale.set(0.5, 0.5, 1);
     muzzleFlash.renderOrder = 1001;
     muzzleFlash.visible = false;
@@ -1204,7 +1265,7 @@ export class GameRenderer {
         toneMapped: false,
       }),
     );
-    muzzleCore.position.set(0, 0.03, -0.51);
+    muzzleCore.position.set(0, 0.035, -0.59);
     muzzleCore.scale.set(0.24, 0.24, 1);
     muzzleCore.renderOrder = 1002;
     muzzleCore.visible = false;
@@ -1218,13 +1279,14 @@ export class GameRenderer {
 
   private buildKnife(): THREE.Group {
     const viewMat = (color: number, metalness: number, roughness: number): THREE.MeshStandardMaterial => {
-      const mat = new THREE.MeshStandardMaterial({ color, metalness, roughness });
+      const mat = new THREE.MeshStandardMaterial({ color, metalness, roughness, flatShading: true });
       mat.depthTest = false;
       mat.depthWrite = false;
       return mat;
     };
     const bladeMat = viewMat(0xd7dde6, 0.92, 0.18);
-    const fullerMat = viewMat(0x8f98a6, 0.9, 0.28);
+    const edgeMat = viewMat(0xb7c0cc, 0.88, 0.24);
+    const fullerMat = viewMat(0x7c8492, 0.9, 0.3);
     const handleMat = viewMat(0x2b2118, 0.1, 0.85);
     const wrapMat = viewMat(0x4a3626, 0.15, 0.8);
     const guardMat = viewMat(0x8a7332, 0.8, 0.35);
@@ -1237,31 +1299,33 @@ export class GameRenderer {
     };
 
     const group = new THREE.Group();
-    const handle = add(new THREE.BoxGeometry(0.055, 0.17, 0.06), handleMat, 0, 0, 0.06);
+    const handle = add(new THREE.BoxGeometry(0.055, 0.075, 0.19), handleMat, 0, 0, 0.07);
     const wraps = [
-      add(new THREE.BoxGeometry(0.06, 0.012, 0.065), wrapMat, 0, 0, 0.005),
-      add(new THREE.BoxGeometry(0.06, 0.012, 0.065), wrapMat, 0, 0, 0.06),
-      add(new THREE.BoxGeometry(0.06, 0.012, 0.065), wrapMat, 0, 0, 0.115),
+      add(new THREE.BoxGeometry(0.062, 0.08, 0.026), wrapMat, 0, 0, 0.015),
+      add(new THREE.BoxGeometry(0.062, 0.08, 0.026), wrapMat, 0, 0, 0.07),
+      add(new THREE.BoxGeometry(0.062, 0.08, 0.026), wrapMat, 0, 0, 0.125),
     ];
-    const pommel = add(new THREE.BoxGeometry(0.07, 0.09, 0.03), guardMat, 0, 0, 0.16);
-    const guard = add(new THREE.BoxGeometry(0.15, 0.03, 0.045), guardMat, 0, 0, -0.035);
-    const blade = add(new THREE.BoxGeometry(0.065, 0.018, 0.34), bladeMat, 0, 0, -0.21);
-    const fuller = add(new THREE.BoxGeometry(0.014, 0.005, 0.24), fullerMat, 0, 0.011, -0.2);
-    const tip = add(new THREE.ConeGeometry(0.046, 0.13, 4), bladeMat, 0, 0, -0.445);
+    const pommel = add(new THREE.BoxGeometry(0.075, 0.085, 0.035), guardMat, 0, 0, 0.185);
+    const guard = add(new THREE.BoxGeometry(0.17, 0.04, 0.045), guardMat, 0, 0, -0.025);
+    const blade = add(new THREE.BoxGeometry(0.07, 0.022, 0.32), bladeMat, 0, 0, -0.21);
+    const spine = add(new THREE.BoxGeometry(0.022, 0.03, 0.32), edgeMat, -0.024, 0, -0.21);
+    const edge = add(new THREE.BoxGeometry(0.018, 0.012, 0.31), edgeMat, 0.028, -0.008, -0.21);
+    const fuller = add(new THREE.BoxGeometry(0.014, 0.006, 0.22), fullerMat, 0, 0.013, -0.19);
+    const tip = add(new THREE.ConeGeometry(0.05, 0.13, 4), bladeMat, 0, 0, -0.435);
     tip.rotation.x = -Math.PI / 2;
     tip.rotation.y = Math.PI / 4;
-    group.add(handle, ...wraps, pommel, guard, blade, fuller, tip);
-    group.position.set(-0.32, -0.34, -0.46);
+    group.add(handle, ...wraps, pommel, guard, blade, spine, edge, fuller, tip);
+    group.position.set(-0.31, -0.33, -0.45);
     group.rotation.set(0.25, -0.5, 0.45);
     group.visible = false;
     return group;
   }
 
-  /** Jejak ayunan bilah saat menikam (F). */
+  /** Jejak ayunan bilah saat menikam (F); ring kecil agar tidak menutupi lorong. */
   private buildKnifeArc(): THREE.Mesh {
-    const geo = new THREE.RingGeometry(0.2, 0.46, 20, 1, Math.PI * 0.15, Math.PI * 0.75);
+    const geo = new THREE.RingGeometry(0.16, 0.34, 16, 1, Math.PI * 0.15, Math.PI * 0.75);
     const mat = new THREE.MeshBasicMaterial({
-      color: hdrColor(0xdbe9ff, 2.2),
+      color: hdrColor(0xdbe9ff, 1.8),
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -1271,7 +1335,7 @@ export class GameRenderer {
       toneMapped: false,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(-0.12, -0.2, -0.62);
+    mesh.position.set(-0.1, -0.22, -0.56);
     mesh.rotation.set(0.1, -0.3, 0.9);
     mesh.renderOrder = 1003;
     mesh.visible = false;
@@ -1304,329 +1368,512 @@ export class GameRenderer {
       return entry;
     };
 
-    const add = (
-      geo: THREE.BufferGeometry,
-      mat: THREE.Material,
+    const addBox = (
       parent: THREE.Object3D,
+      w: number,
+      h: number,
+      d: number,
+      mat: THREE.Material,
       x: number,
       y: number,
       z: number,
     ): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geo, mat);
+      // Kehalusan mengikuti kualitas grafis: Rendah 1, Sedang 2, Tinggi 4.
+      const seg = this.profile.msaa >= 4 ? 4 : this.profile.msaa >= 2 ? 2 : 1;
+      const min = Math.min(w, h, d);
+      let geometry: THREE.BufferGeometry;
+      if (h > Math.max(w, d) * 1.3) {
+        // Bagian memanjang (lengan/kaki) jadi kapsul.
+        const r = w / 2;
+        geometry = new THREE.CapsuleGeometry(r, Math.max(0.01, h - w), seg + 1, 6 + seg * 3);
+        geometry.scale(1, 1, d / w);
+      } else {
+        geometry = new RoundedBoxGeometry(w, h, d, seg, min * 0.32);
+      }
+      const mesh = new THREE.Mesh(geometry, mat);
       mesh.position.set(x, y, z);
       parent.add(mesh);
       return mesh;
     };
 
+    interface RigSpec {
+      skin: number;
+      cloth: number;
+      pants: number;
+      accent: number;
+      bone: number;
+      eye: number;
+      torsoW: number;
+      torsoD: number;
+      hipY: number;
+      lowerH: number;
+      upperH: number;
+      shoulderX: number;
+      armW: number;
+      upperArmLen: number;
+      lowerArmLen: number;
+      handLen: number;
+      hipX: number;
+      legW: number;
+      upperLegLen: number;
+      lowerLegLen: number;
+      footH: number;
+      footD: number;
+      headW: number;
+      headH: number;
+      headD: number;
+      headY: number;
+      crouch: number;
+      armBaseL: number;
+      armBaseR: number;
+      armSpread: number;
+      lean: number;
+      headTilt: number;
+      leftSleeve: boolean;
+      rightSleeve: boolean;
+    }
+
+    // Proporsi tiap tipe menjaga pusat kepala & badan tetap di sekitar headY/bodyY ZOMBIE_CONFIGS.
+    const table: Record<ZombieType, RigSpec> = {
+      walker: {
+        skin: 0x8a9a72,
+        cloth: 0x4a4a3c,
+        pants: 0x2f3038,
+        accent: 0x7a2222,
+        bone: 0xd9d1b0,
+        eye: 0xffe9a8,
+        torsoW: 0.54,
+        torsoD: 0.32,
+        hipY: 0.64,
+        lowerH: 0.24,
+        upperH: 0.42,
+        shoulderX: 0.345,
+        armW: 0.15,
+        upperArmLen: 0.28,
+        lowerArmLen: 0.26,
+        handLen: 0.12,
+        hipX: 0.145,
+        legW: 0.19,
+        upperLegLen: 0.3,
+        lowerLegLen: 0.26,
+        footH: 0.08,
+        footD: 0.26,
+        headW: 0.42,
+        headH: 0.4,
+        headD: 0.42,
+        headY: 1.58,
+        crouch: 0,
+        armBaseL: -1.05,
+        armBaseR: -1.05,
+        armSpread: 0.07,
+        lean: 0.06,
+        headTilt: 0.08,
+        leftSleeve: true,
+        rightSleeve: false,
+      },
+      runner: {
+        skin: 0xa4b09a,
+        cloth: 0x5c2b22,
+        pants: 0x26282e,
+        accent: 0x8f3a26,
+        bone: 0xd9d1b0,
+        eye: 0xff6b5b,
+        torsoW: 0.38,
+        torsoD: 0.24,
+        hipY: 0.56,
+        lowerH: 0.2,
+        upperH: 0.38,
+        shoulderX: 0.245,
+        armW: 0.11,
+        upperArmLen: 0.26,
+        lowerArmLen: 0.23,
+        handLen: 0.1,
+        hipX: 0.1,
+        legW: 0.14,
+        upperLegLen: 0.26,
+        lowerLegLen: 0.23,
+        footH: 0.07,
+        footD: 0.2,
+        headW: 0.36,
+        headH: 0.34,
+        headD: 0.36,
+        headY: 1.4,
+        crouch: 0.14,
+        armBaseL: -1.4,
+        armBaseR: -0.78,
+        armSpread: 0.08,
+        lean: 0.15,
+        headTilt: 0.04,
+        leftSleeve: true,
+        rightSleeve: true,
+      },
+      brute: {
+        skin: 0x7a6654,
+        cloth: 0x2a2622,
+        pants: 0x1f1d1a,
+        accent: 0x4a3626,
+        bone: 0xd6cfae,
+        eye: 0xff3b30,
+        torsoW: 0.86,
+        torsoD: 0.44,
+        hipY: 0.72,
+        lowerH: 0.34,
+        upperH: 0.56,
+        shoulderX: 0.56,
+        armW: 0.26,
+        upperArmLen: 0.36,
+        lowerArmLen: 0.34,
+        handLen: 0.18,
+        hipX: 0.22,
+        legW: 0.28,
+        upperLegLen: 0.34,
+        lowerLegLen: 0.3,
+        footH: 0.08,
+        footD: 0.34,
+        headW: 0.54,
+        headH: 0.5,
+        headD: 0.54,
+        headY: 2.02,
+        crouch: 0.08,
+        armBaseL: -0.55,
+        armBaseR: -0.55,
+        armSpread: 0.22,
+        lean: 0.06,
+        headTilt: 0.06,
+        leftSleeve: false,
+        rightSleeve: false,
+      },
+      spitter: {
+        skin: 0x7fa262,
+        cloth: 0x32402c,
+        pants: 0x242c22,
+        accent: 0x56b83a,
+        bone: 0xd6d3b4,
+        eye: 0xb6ff5c,
+        torsoW: 0.46,
+        torsoD: 0.34,
+        hipY: 0.6,
+        lowerH: 0.24,
+        upperH: 0.42,
+        shoulderX: 0.3,
+        armW: 0.14,
+        upperArmLen: 0.28,
+        lowerArmLen: 0.25,
+        handLen: 0.13,
+        hipX: 0.125,
+        legW: 0.17,
+        upperLegLen: 0.28,
+        lowerLegLen: 0.24,
+        footH: 0.08,
+        footD: 0.22,
+        headW: 0.4,
+        headH: 0.38,
+        headD: 0.42,
+        headY: 1.55,
+        crouch: 0.12,
+        armBaseL: -0.85,
+        armBaseR: -0.85,
+        armSpread: 0.1,
+        lean: 0.07,
+        headTilt: 0.02,
+        leftSleeve: true,
+        rightSleeve: true,
+      },
+      crawler: {
+        skin: 0x74855e,
+        cloth: 0x3d4530,
+        pants: 0x2b3024,
+        accent: 0x6b2222,
+        bone: 0xd9d1b0,
+        eye: 0xffe066,
+        torsoW: 0.36,
+        torsoD: 0.3,
+        hipY: 0.42,
+        lowerH: 0.22,
+        upperH: 0.14,
+        shoulderX: 0.24,
+        armW: 0.12,
+        upperArmLen: 0.26,
+        lowerArmLen: 0.24,
+        handLen: 0.12,
+        hipX: 0.1,
+        legW: 0.14,
+        upperLegLen: 0.18,
+        lowerLegLen: 0.16,
+        footH: 0.07,
+        footD: 0.2,
+        headW: 0.36,
+        headH: 0.32,
+        headD: 0.38,
+        headY: 0.8,
+        crouch: 0.5,
+        armBaseL: -1.3,
+        armBaseR: -1.3,
+        armSpread: 0.3,
+        lean: 0,
+        headTilt: -0.35,
+        leftSleeve: false,
+        rightSleeve: false,
+      },
+    };
+    const spec = table[type];
+
+    const skin = makeMat(spec.skin);
+    const cloth = makeMat(spec.cloth);
+    const pants = makeMat(spec.pants);
+    const accent = makeMat(spec.accent);
+    const bone = makeMat(spec.bone, { roughness: 0.6 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: hdrColor(spec.eye, 2.3), toneMapped: false });
+
     const group = new THREE.Group();
     const rig = new THREE.Group();
     group.add(rig);
 
-    const armL = new THREE.Group();
-    const armR = new THREE.Group();
-    const legL = new THREE.Group();
-    const legR = new THREE.Group();
-    let head: THREE.Group;
-    let jaw: THREE.Mesh;
-    let forearmL: THREE.Group | null = null;
-    let forearmR: THREE.Group | null = null;
+    // Hierarki R15: LowerTorso -> UpperTorso -> Head + lengan; kaki di pivot pinggul.
+    const lowerTorso = new THREE.Group();
+    lowerTorso.position.y = spec.hipY;
+    rig.add(lowerTorso);
+    addBox(lowerTorso, spec.torsoW * 0.92, spec.lowerH, spec.torsoD * 0.92, pants.mat, 0, spec.lowerH / 2, 0);
 
-    let armBase = -1.1;
-    let lean = 0.05;
+    const upperTorso = new THREE.Group();
+    upperTorso.position.y = spec.lowerH;
+    lowerTorso.add(upperTorso);
+    addBox(upperTorso, spec.torsoW, spec.upperH, spec.torsoD, cloth.mat, 0, spec.upperH / 2, 0);
+
+    // Detail pakaian: sobekan/noda, rompi brute, kantung lendir spitter.
+    if (type === 'brute') {
+      addBox(upperTorso, spec.torsoW * 0.72, spec.upperH * 0.55, 0.03, accent.mat, 0, spec.upperH * 0.48, spec.torsoD / 2 + 0.015);
+      addBox(lowerTorso, spec.torsoW * 0.7, 0.06, spec.torsoD * 0.94, accent.mat, 0, spec.lowerH * 0.86, 0);
+    } else if (type === 'crawler') {
+      addBox(upperTorso, spec.torsoW * 0.5, 0.025, 0.02, accent.mat, spec.torsoW * 0.14, spec.upperH * 0.5, spec.torsoD / 2 + 0.01);
+    } else {
+      addBox(
+        upperTorso,
+        spec.torsoW * 0.38,
+        spec.upperH * 0.34,
+        0.018,
+        accent.mat,
+        -spec.torsoW * 0.16,
+        spec.upperH * 0.28,
+        spec.torsoD / 2 + 0.009,
+      );
+      if (type === 'walker') {
+        // Dasi kerja kotor khas L4D2.
+        addBox(upperTorso, 0.055, spec.upperH * 0.42, 0.022, accent.mat, 0.02, spec.upperH * 0.62, spec.torsoD / 2 + 0.016);
+        addBox(upperTorso, 0.075, 0.055, 0.024, accent.mat, 0.02, spec.upperH * 0.84, spec.torsoD / 2 + 0.018);
+      }
+      if (type === 'runner') {
+        // Hoodie: kantong depan & tali.
+        addBox(upperTorso, spec.torsoW * 0.46, 0.06, 0.02, accent.mat, 0, spec.upperH * 0.18, spec.torsoD / 2 + 0.012);
+        addBox(upperTorso, 0.02, spec.upperH * 0.3, 0.02, bone.mat, -0.05, spec.upperH * 0.65, spec.torsoD / 2 + 0.012);
+        addBox(upperTorso, 0.02, spec.upperH * 0.3, 0.02, bone.mat, 0.05, spec.upperH * 0.65, spec.torsoD / 2 + 0.012);
+      }
+    }
 
     if (type === 'crawler') {
-      const skin = makeMat(0x71805a);
-      const dark = makeMat(0x343b2b);
-      const bone = makeMat(0xcfc7a4, { roughness: 0.6 });
-      const eyeMat = new THREE.MeshBasicMaterial({ color: hdrColor(0xffe066, 2.3), toneMapped: false });
-
-      add(new THREE.BoxGeometry(0.46, 0.26, 0.8), skin.mat, rig, 0, 0.36, 0);
-      const hump = add(new THREE.SphereGeometry(0.24, 10, 8), dark.mat, rig, 0, 0.46, -0.14);
-      hump.scale.set(1, 0.7, 1.1);
-
       // Tulang rusuk & duri punggung.
       for (let side = -1; side <= 1; side += 2) {
         for (let i = 0; i < 3; i++) {
-          const rib = add(new THREE.BoxGeometry(0.035, 0.16, 0.055), bone.mat, rig, side * 0.235, 0.38, -0.2 + i * 0.14);
-          rib.rotation.z = side * 0.28;
+          const rib = addBox(
+            upperTorso,
+            0.025,
+            0.1,
+            spec.torsoD * 0.72,
+            bone.mat,
+            side * (spec.torsoW / 2 + 0.01),
+            spec.upperH * 0.45,
+            -0.02 + i * 0.08,
+          );
+          rib.rotation.z = side * 0.18;
         }
       }
       for (let i = 0; i < 3; i++) {
-        const spike = add(new THREE.ConeGeometry(0.035, 0.12, 5), bone.mat, rig, 0, 0.53, -0.22 + i * 0.16);
-        spike.rotation.x = -0.25;
-      }
-
-      head = new THREE.Group();
-      head.position.set(0, 0.78, 0.36);
-      rig.add(head);
-      add(new THREE.SphereGeometry(0.2, 12, 10), skin.mat, head, 0, 0, 0);
-      add(new THREE.BoxGeometry(0.23, 0.045, 0.08), dark.mat, head, 0, 0.085, 0.14);
-      const jawGeo = new THREE.BoxGeometry(0.17, 0.055, 0.14);
-      jawGeo.translate(0, -0.025, 0.065);
-      jaw = add(jawGeo, dark.mat, head, 0, -0.11, 0.09);
-      add(new THREE.ConeGeometry(0.017, 0.06, 5), bone.mat, head, -0.06, -0.115, 0.19);
-      add(new THREE.ConeGeometry(0.017, 0.06, 5), bone.mat, head, 0.06, -0.115, 0.19);
-      add(new THREE.SphereGeometry(0.034, 8, 6), eyeMat, head, -0.08, 0.04, 0.175);
-      add(new THREE.SphereGeometry(0.034, 8, 6), eyeMat, head, 0.08, 0.04, 0.175);
-      add(new THREE.BoxGeometry(0.52, 0.05, 0.06), bone.mat, rig, 0, 0.51, 0.16);
-
-      armBase = 0;
-      lean = 0;
-    } else {
-      interface Dims {
-        skin: number;
-        cloth: number;
-        eye: number;
-        torso: [number, number, number];
-        torsoY: number;
-        hipY: number;
-        hip: [number, number, number];
-        shoulderY: number;
-        shoulderX: number;
-        armW: number;
-        armLen: number;
-        hipX: number;
-        legW: number;
-        legLen: number;
-        headY: number;
-        headR: number;
-        armBase: number;
-        lean: number;
-      }
-
-      const table: Record<Exclude<ZombieType, 'crawler'>, Dims> = {
-        walker: {
-          skin: 0x7c8a63,
-          cloth: 0x3d3a2e,
-          eye: 0xffe9a8,
-          torso: [0.62, 0.76, 0.4],
-          torsoY: 1.0,
-          hipY: 0.58,
-          hip: [0.5, 0.24, 0.36],
-          shoulderY: 1.3,
-          shoulderX: 0.4,
-          armW: 0.16,
-          armLen: 0.66,
-          hipX: 0.18,
-          legW: 0.2,
-          legLen: 0.56,
-          headY: 1.58,
-          headR: 0.24,
-          armBase: -1.15,
-          lean: 0.05,
-        },
-        runner: {
-          skin: 0xa9b59b,
-          cloth: 0x4a1f1f,
-          eye: 0xff6b5b,
-          torso: [0.42, 0.64, 0.26],
-          torsoY: 0.9,
-          hipY: 0.54,
-          hip: [0.4, 0.2, 0.28],
-          shoulderY: 1.14,
-          shoulderX: 0.28,
-          armW: 0.11,
-          armLen: 0.64,
-          hipX: 0.12,
-          legW: 0.14,
-          legLen: 0.52,
-          headY: 1.4,
-          headR: 0.21,
-          armBase: -1.35,
-          lean: 0.17,
-        },
-        brute: {
-          skin: 0x6b5a4c,
-          cloth: 0x2c2622,
-          eye: 0xff3b30,
-          torso: [1.1, 1.0, 0.76],
-          torsoY: 1.15,
-          hipY: 0.64,
-          hip: [0.86, 0.3, 0.62],
-          shoulderY: 1.48,
-          shoulderX: 0.72,
-          armW: 0.3,
-          armLen: 0.92,
-          hipX: 0.3,
-          legW: 0.36,
-          legLen: 0.62,
-          headY: 2.02,
-          headR: 0.3,
-          armBase: -0.72,
-          lean: 0.06,
-        },
-        spitter: {
-          skin: 0x7c9a5e,
-          cloth: 0x2f3b2a,
-          eye: 0x9dff4f,
-          torso: [0.54, 0.8, 0.4],
-          torsoY: 0.96,
-          hipY: 0.55,
-          hip: [0.46, 0.22, 0.34],
-          shoulderY: 1.26,
-          shoulderX: 0.37,
-          armW: 0.14,
-          armLen: 0.7,
-          hipX: 0.16,
-          legW: 0.18,
-          legLen: 0.55,
-          headY: 1.55,
-          headR: 0.23,
-          armBase: -0.92,
-          lean: 0.07,
-        },
-      };
-      const d = table[type];
-      armBase = d.armBase;
-      lean = d.lean;
-
-      const skin = makeMat(d.skin);
-      const cloth = makeMat(d.cloth);
-      const dark = makeMat(0x1a1714, { roughness: 0.95 });
-      const bone = makeMat(0xd6cfae, { roughness: 0.6 });
-      const eyeMat = new THREE.MeshBasicMaterial({ color: hdrColor(d.eye, 2.3), toneMapped: false });
-
-      add(new THREE.BoxGeometry(d.torso[0], d.torso[1], d.torso[2]), cloth.mat, rig, 0, d.torsoY, 0);
-      add(new THREE.BoxGeometry(d.hip[0], d.hip[1], d.hip[2]), cloth.mat, rig, 0, d.hipY, 0);
-      // Sobekan kain & tulang rusuk yang mengintip.
-      const patch = add(
-        new THREE.BoxGeometry(d.torso[0] * 0.42, d.torso[1] * 0.36, 0.02),
-        dark.mat,
-        rig,
-        d.torso[0] * 0.16,
-        d.torsoY + d.torso[1] * 0.12,
-        d.torso[2] / 2 + 0.012,
-      );
-      patch.rotation.z = 0.16;
-      for (let i = 0; i < 2; i++) {
-        add(
-          new THREE.BoxGeometry(d.torso[0] * 0.34, 0.035, 0.025),
+        const spike = addBox(
+          upperTorso,
+          0.06,
+          0.1,
+          0.035,
           bone.mat,
-          rig,
-          -d.torso[0] * 0.2,
-          d.torsoY - d.torso[1] * 0.08 - i * 0.09,
-          d.torso[2] / 2 + 0.02,
+          0,
+          spec.upperH * 0.85,
+          -spec.torsoD * 0.3 - i * 0.07,
+        );
+        spike.rotation.x = -0.35;
+      }
+    }
+    if (type === 'brute') {
+      addBox(upperTorso, 0.3, 0.22, spec.torsoD * 0.95, skin.mat, -spec.shoulderX, spec.upperH - 0.02, 0);
+      addBox(upperTorso, 0.3, 0.22, spec.torsoD * 0.95, skin.mat, spec.shoulderX, spec.upperH - 0.02, 0);
+    }
+    if (type === 'spitter') {
+      const glow = makeMat(0x8be05a, { emissive: 0x39ff14, intensity: 2.4, roughness: 0.45, glow: true });
+      const sac = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), glow.mat);
+      sac.position.set(0, spec.upperH * 0.46, spec.torsoD / 2 + 0.06);
+      sac.scale.set(1, 1.05, 0.65);
+      upperTorso.add(sac);
+      addBox(lowerTorso, 0.13, 0.13, 0.08, glow.mat, 0, spec.lowerH * 0.5, spec.torsoD * 0.46 + 0.04);
+      addBox(upperTorso, 0.02, spec.upperH * 0.22, 0.03, glow.mat, 0.14, spec.upperH * 0.7, spec.torsoD / 2 + 0.012);
+    }
+
+    // Kepala di ujung atas upper torso; pusat kotak kepala = headY saat tegak.
+    const chestTop = spec.hipY + spec.lowerH + spec.upperH;
+    const headOffset = spec.headY - chestTop;
+    const head = new THREE.Group();
+    head.position.set(0, spec.upperH, 0.02);
+    upperTorso.add(head);
+    addBox(head, spec.headW, spec.headH, spec.headD, skin.mat, 0, headOffset, 0);
+    if (type !== 'brute' && type !== 'crawler') {
+      addBox(
+        head,
+        spec.headW * 0.94,
+        spec.headH * 0.22,
+        spec.headD * 0.9,
+        type === 'runner' ? cloth.mat : accent.mat,
+        0,
+        headOffset + spec.headH * 0.4,
+        -0.01,
+      );
+    }
+    // Alis tebal & mata HDR.
+    addBox(
+      head,
+      spec.headW * 0.86,
+      spec.headH * 0.12,
+      0.035,
+      type === 'brute' ? skin.mat : cloth.mat,
+      0,
+      headOffset + spec.headH * 0.18,
+      spec.headD / 2 + 0.004,
+    );
+    const eyeW = Math.max(0.045, spec.headW * 0.16);
+    const eyeH = Math.max(0.03, spec.headH * 0.13);
+    addBox(head, eyeW, eyeH, 0.025, eyeMat, -spec.headW * 0.24, headOffset + spec.headH * 0.06, spec.headD / 2 + 0.012);
+    addBox(head, eyeW, eyeH, 0.025, eyeMat, spec.headW * 0.24, headOffset + spec.headH * 0.06, spec.headD / 2 + 0.012);
+
+    // Rahang berengsel + gigi blocky.
+    const jaw = new THREE.Group();
+    jaw.position.set(0, headOffset - spec.headH * 0.46, spec.headD * 0.16);
+    head.add(jaw);
+    addBox(jaw, spec.headW * 0.82, spec.headH * 0.2, spec.headD * 0.66, skin.mat, 0, -spec.headH * 0.05, spec.headD * 0.18);
+    if (type === 'spitter') {
+      const glowMouth = makeMat(0x8be05a, { emissive: 0x39ff14, intensity: 2.8, roughness: 0.4, glow: true });
+      addBox(head, spec.headW * 0.5, spec.headH * 0.14, 0.04, glowMouth.mat, 0, headOffset - spec.headH * 0.34, spec.headD / 2 + 0.01);
+      addBox(jaw, spec.headW * 0.42, spec.headH * 0.08, 0.04, glowMouth.mat, 0, 0.02, spec.headD * 0.5);
+    } else {
+      const toothW = Math.max(0.03, spec.headW * 0.11);
+      addBox(head, spec.headW * 0.68, spec.headH * 0.09, 0.03, bone.mat, 0, headOffset - spec.headH * 0.48, spec.headD / 2 + 0.008);
+      addBox(jaw, spec.headW * 0.6, spec.headH * 0.07, 0.03, bone.mat, 0, 0.02, spec.headD * 0.48);
+      if (type === 'crawler') {
+        addBox(head, toothW, spec.headH * 0.2, 0.03, bone.mat, -spec.headW * 0.18, headOffset - spec.headH * 0.5, spec.headD / 2 + 0.02);
+        addBox(head, toothW, spec.headH * 0.2, 0.03, bone.mat, spec.headW * 0.18, headOffset - spec.headH * 0.5, spec.headD / 2 + 0.02);
+      }
+    }
+
+    // Leher jika ada celah antara dada dan kepala.
+    const neckGap = headOffset - spec.headH / 2;
+    if (neckGap > 0.02) {
+      addBox(upperTorso, spec.headW * 0.34, neckGap + 0.08, spec.headD * 0.34, skin.mat, 0, spec.upperH - 0.02, 0.01);
+    }
+
+    // Lengan R15: upper -> lower -> hand, pivot sendi bahu.
+    const shoulderLocalY = spec.upperH - spec.armW * 0.4;
+    const buildArm = (
+      upper: THREE.Group,
+      lower: THREE.Group,
+      hand: THREE.Group,
+      side: number,
+      hasSleeve: boolean,
+    ): void => {
+      upper.position.set(side * spec.shoulderX, shoulderLocalY, 0);
+      addBox(upper, spec.armW, spec.upperArmLen, spec.armW * 1.04, hasSleeve ? cloth.mat : skin.mat, 0, -spec.upperArmLen / 2, 0);
+      lower.position.set(0, -spec.upperArmLen, 0);
+      addBox(lower, spec.armW * 0.9, spec.lowerArmLen, spec.armW * 0.96, skin.mat, 0, -spec.lowerArmLen / 2, 0);
+      if (type === 'spitter') {
+        const boilMat = mats.find((entry) => entry.glow)?.mat ?? skin.mat;
+        addBox(
+          lower,
+          spec.armW * 0.5,
+          spec.armW * 0.5,
+          spec.armW * 0.5,
+          boilMat,
+          side * -spec.armW * 0.3,
+          -spec.lowerArmLen * 0.45,
+          spec.armW * 0.35,
         );
       }
-
-      // Bahu & rompi kulit untuk brute, bahu berotot untuk tipe lain.
-      const shoulderR = type === 'brute' ? d.armW * 0.62 : d.armW * 0.52;
-      add(new THREE.SphereGeometry(shoulderR, 12, 10), skin.mat, rig, -d.shoulderX, d.shoulderY + 0.05, 0);
-      add(new THREE.SphereGeometry(shoulderR, 12, 10), skin.mat, rig, d.shoulderX, d.shoulderY + 0.05, 0);
-      if (type === 'brute') {
-        add(new THREE.BoxGeometry(d.torso[0] * 0.78, d.torso[1] * 0.34, d.torso[2] + 0.06), dark.mat, rig, 0, d.torsoY + 0.2, 0);
+      hand.position.set(0, -spec.lowerArmLen, 0);
+      addBox(hand, spec.armW * 1.04, spec.handLen, spec.armW * 1.04, skin.mat, 0, -spec.handLen / 2, 0);
+      if (type !== 'brute') {
+        // Cakar blocky.
+        addBox(hand, spec.armW * 0.2, spec.handLen * 0.85, spec.armW * 0.28, bone.mat, -spec.armW * 0.26, -spec.handLen * 1.3, 0.02);
+        addBox(hand, spec.armW * 0.2, spec.handLen * 0.85, spec.armW * 0.28, bone.mat, spec.armW * 0.26, -spec.handLen * 1.3, 0.02);
       }
-      if (type === 'spitter') {
-        const glow = makeMat(0x8be05a, { emissive: 0x39ff14, intensity: 2.3, roughness: 0.45, glow: true });
-        const sac = add(new THREE.SphereGeometry(0.26, 14, 12), glow.mat, rig, 0, 1.0, 0.25);
-        sac.scale.set(1, 1.1, 0.85);
-        const sac2 = add(new THREE.SphereGeometry(0.13, 10, 8), glow.mat, rig, 0.14, 1.2, 0.18);
-        sac2.scale.set(1, 1, 0.8);
-      }
+      upper.add(lower);
+      lower.add(hand);
+      upper.rotation.x = side < 0 ? spec.armBaseL : spec.armBaseR;
+      upper.rotation.z = side * spec.armSpread;
+      upperTorso.add(upper);
+    };
+    const leftUpperArm = new THREE.Group();
+    const leftLowerArm = new THREE.Group();
+    const leftHand = new THREE.Group();
+    const rightUpperArm = new THREE.Group();
+    const rightLowerArm = new THREE.Group();
+    const rightHand = new THREE.Group();
+    buildArm(leftUpperArm, leftLowerArm, leftHand, -1, spec.leftSleeve);
+    buildArm(rightUpperArm, rightLowerArm, rightHand, 1, spec.rightSleeve);
 
-      // Kepala, rahang, gigi, dan alis.
-      head = new THREE.Group();
-      head.position.set(0, d.headY, 0.03);
-      rig.add(head);
-      add(new THREE.SphereGeometry(d.headR, 14, 12), skin.mat, head, 0, 0, 0);
-      add(new THREE.BoxGeometry(d.headR * 1.05, d.headR * 0.32, d.headR * 0.55), dark.mat, head, 0, -d.headR * 0.62, d.headR * 0.66);
-      const brow = add(new THREE.BoxGeometry(d.headR * 1.1, d.headR * 0.16, d.headR * 0.34), skin.mat, head, 0, d.headR * 0.32, d.headR * 0.7);
-      brow.rotation.x = 0.25;
-      const jawGeo = new THREE.BoxGeometry(d.headR * 0.86, d.headR * 0.22, d.headR * 0.66);
-      jawGeo.translate(0, -d.headR * 0.11, d.headR * 0.2);
-      jaw = add(jawGeo, skin.mat, head, 0, -d.headR * 0.52, d.headR * 0.26);
-      if (type !== 'spitter') {
-        for (const side of [-1, 1]) {
-          add(new THREE.ConeGeometry(d.headR * 0.075, d.headR * 0.26, 5), bone.mat, head, side * d.headR * 0.24, -d.headR * 0.34, d.headR * 0.88);
-          add(new THREE.ConeGeometry(d.headR * 0.07, d.headR * 0.2, 5), bone.mat, jaw, side * d.headR * 0.24, -d.headR * 0.06, d.headR * 0.46);
-        }
-      }
-      const eyeZ = d.headR * 0.86;
-      const eyeGeo = new THREE.SphereGeometry(d.headR * 0.13, 8, 6);
-      add(eyeGeo, eyeMat, head, -d.headR * 0.36, d.headR * 0.12, eyeZ);
-      add(eyeGeo.clone(), eyeMat, head, d.headR * 0.36, d.headR * 0.12, eyeZ);
-      if (type === 'spitter') {
-        const mouthMat = makeMat(0x8be05a, { emissive: 0x39ff14, intensity: 2.7, roughness: 0.4, glow: true });
-        add(new THREE.SphereGeometry(d.headR * 0.42, 10, 8), mouthMat.mat, head, 0, -d.headR * 0.28, d.headR * 0.78);
-      }
-
-      // Lengan beruas (lengan atas + lengan bawah) dengan cakar.
-      const buildArm = (arm: THREE.Group, side: number): THREE.Group => {
-        arm.position.set(side * d.shoulderX, d.shoulderY, 0);
-        const upperLen = d.armLen * 0.55;
-        const lowerLen = d.armLen * 0.45;
-        add(new THREE.BoxGeometry(d.armW, upperLen, d.armW), type === 'brute' ? skin.mat : cloth.mat, arm, 0, -upperLen / 2, 0);
-        const forearm = new THREE.Group();
-        forearm.position.set(0, -upperLen, 0);
-        forearm.rotation.x = -0.42;
-        add(new THREE.BoxGeometry(d.armW * 0.88, lowerLen, d.armW * 0.88), skin.mat, forearm, 0, -lowerLen / 2, 0);
-        add(new THREE.SphereGeometry(d.armW * 0.56, 10, 8), skin.mat, forearm, 0, -lowerLen - d.armW * 0.16, 0);
-        const fingerGeo = new THREE.ConeGeometry(d.armW * 0.2, d.armW * 0.72, 5);
-        for (const fingerSide of [-1, 1]) {
-          const finger = add(
-            fingerGeo,
-            bone.mat,
-            forearm,
-            fingerSide * d.armW * 0.26,
-            -lowerLen - d.armW * 0.44,
-            0.045,
-          );
-          finger.rotation.x = Math.PI * 0.62;
-          finger.rotation.z = fingerSide * -0.2;
-        }
-        arm.add(forearm);
-        arm.rotation.x = d.armBase;
-        rig.add(arm);
-        return forearm;
-      };
-      forearmL = buildArm(armL, -1);
-      forearmR = buildArm(armR, 1);
-
-      // Kaki
-      const buildLeg = (leg: THREE.Group, side: number): void => {
-        leg.position.set(side * d.hipX, d.hipY, 0);
-        add(new THREE.BoxGeometry(d.legW, d.legLen, d.legW * 1.08), cloth.mat, leg, 0, -d.legLen / 2, 0);
-        add(new THREE.BoxGeometry(d.legW * 1.05, 0.1, d.legW * 1.55), dark.mat, leg, 0, -d.legLen + 0.02, 0.07);
-        rig.add(leg);
-      };
-      buildLeg(legL, -1);
-      buildLeg(legR, 1);
-    }
-
-    // Untuk crawler, bangun ulang empat tungkai dengan referensi yang benar.
-    if (type === 'crawler') {
-      const dark = mats[1];
-      const skin = mats[0];
-      rig.remove(armL, armR, legL, legR);
-      const limb = (x: number, z: number, target: THREE.Group): void => {
-        target.position.set(x, 0.4, z);
-        add(new THREE.BoxGeometry(0.1, 0.38, 0.11), dark.mat, target, 0, -0.19, 0);
-        add(new THREE.BoxGeometry(0.13, 0.08, 0.18), skin.mat, target, 0, -0.38, 0.05);
-        rig.add(target);
-      };
-      limb(-0.27, 0.24, armL);
-      limb(0.27, 0.24, armR);
-      limb(-0.27, -0.22, legL);
-      limb(0.27, -0.22, legR);
-    }
+    // Kaki R15: upper -> lower -> foot, pivot pinggul di rig agar tetap tegak saat torso membungkuk.
+    const buildLeg = (upper: THREE.Group, lower: THREE.Group, foot: THREE.Group, side: number): void => {
+      upper.position.set(side * spec.hipX, spec.hipY, 0);
+      addBox(upper, spec.legW, spec.upperLegLen, spec.legW * 1.04, pants.mat, 0, -spec.upperLegLen / 2, 0);
+      lower.position.set(0, -spec.upperLegLen, 0);
+      addBox(lower, spec.legW * 0.88, spec.lowerLegLen * 0.3, spec.legW * 0.95, pants.mat, 0, -spec.lowerLegLen * 0.15, 0);
+      addBox(lower, spec.legW * 0.86, spec.lowerLegLen * 0.74, spec.legW * 0.9, skin.mat, 0, -spec.lowerLegLen * 0.66, 0);
+      foot.position.set(0, -spec.lowerLegLen, 0);
+      addBox(foot, spec.legW * 1.12, spec.footH, spec.footD, accent.mat, 0, -spec.footH / 2, spec.footD * 0.22);
+      upper.add(lower);
+      lower.add(foot);
+      rig.add(upper);
+    };
+    const leftUpperLeg = new THREE.Group();
+    const leftLowerLeg = new THREE.Group();
+    const leftFoot = new THREE.Group();
+    const rightUpperLeg = new THREE.Group();
+    const rightLowerLeg = new THREE.Group();
+    const rightFoot = new THREE.Group();
+    buildLeg(leftUpperLeg, leftLowerLeg, leftFoot, -1);
+    buildLeg(rightUpperLeg, rightLowerLeg, rightFoot, 1);
 
     this.enableShadows(group, true, true);
 
     return {
       group,
       rig,
+      lowerTorso,
+      upperTorso,
       head,
       jaw,
-      armL,
-      armR,
-      forearmL,
-      forearmR,
-      legL,
-      legR,
-      armBaseL: armBase,
-      armBaseR: armBase,
+      leftUpperArm,
+      leftLowerArm,
+      leftHand,
+      rightUpperArm,
+      rightLowerArm,
+      rightHand,
+      leftUpperLeg,
+      leftLowerLeg,
+      leftFoot,
+      rightUpperLeg,
+      rightLowerLeg,
+      rightFoot,
+      armBaseL: spec.armBaseL,
+      armBaseR: spec.armBaseR,
+      armSpread: spec.armSpread,
+      crouch: spec.crouch,
+      headTilt: spec.headTilt,
+      crawler: type === 'crawler',
       mats,
-      lean,
+      lean: spec.lean,
       phase,
     };
   }
@@ -1845,7 +2092,11 @@ export class GameRenderer {
     this.gunGroup.rotation.z = swayX * 0.6;
     this.gunGroup.rotation.y = bobSwayX * 0.8;
     // Slide mundur (blowback) saat menembak.
-    this.gunSlide.position.z = kick * 0.06;
+    const reload = state.reloadTimer > 0 ? Math.sin((1 - state.reloadTimer / RELOAD_TIME) * Math.PI) : 0;
+    const open = Math.min(1, reload * 1.8);
+    this.gunSlide.rotation.x = -open * 0.6;
+    this.gunGroup.rotation.z += open * 0.35;
+    this.gunGroup.position.y -= open * 0.04;
 
     const flashActive =
       state.status === 'playing' && state.shotCooldown > FIRE_COOLDOWN - 0.055;
@@ -1944,20 +2195,40 @@ export class GameRenderer {
       const group = visual.group;
       group.visible = true;
       group.position.set(zombie.x, 0, zombie.z);
-      group.rotation.y = zombie.yaw;
+      const anim = group.userData as { t?: number; move?: number; yaw?: number; look?: number };
+      const dt = Math.min(0.1, time - (anim.t ?? time));
+      anim.t = time;
+      anim.move = THREE.MathUtils.damp(anim.move ?? 0, zombie.moving ? 1 : 0, 7, dt);
+      const prevYaw = anim.yaw ?? zombie.yaw;
+      const turn = Math.atan2(Math.sin(zombie.yaw - prevYaw), Math.cos(zombie.yaw - prevYaw));
+      anim.yaw = prevYaw + turn * (1 - Math.exp(-10 * dt));
+      group.rotation.y = anim.yaw;
+
+      const basePitch = visual.crouch + visual.lean;
 
       if (!zombie.alive) {
         const collapse = Math.min(1, Math.max(0, 1 - zombie.deathTimer / DEATH_ANIM_TIME));
+        visual.lowerTorso.rotation.x = basePitch * (1 - collapse);
         visual.rig.position.set(0, collapse * 0.1, 0);
         visual.rig.rotation.set(collapse * 1.42, 0, collapse * 0.15);
-        visual.armL.rotation.set(visual.armBaseL - collapse * 0.7, 0, -0.15 - collapse * 0.5);
-        visual.armR.rotation.set(visual.armBaseR - collapse * 0.7, 0, 0.15 + collapse * 0.5);
-        visual.legL.rotation.x = collapse * 0.25;
-        visual.legR.rotation.x = -collapse * 0.2;
-        visual.head.rotation.x = collapse * 0.35;
+        visual.leftUpperArm.rotation.set(
+          visual.armBaseL - collapse * 0.7,
+          0,
+          -visual.armSpread - collapse * 0.5,
+        );
+        visual.rightUpperArm.rotation.set(
+          visual.armBaseR - collapse * 0.7,
+          0,
+          visual.armSpread + collapse * 0.5,
+        );
+        visual.leftLowerArm.rotation.x = -0.42 - collapse * 0.35;
+        visual.rightLowerArm.rotation.x = -0.42 - collapse * 0.35;
+        visual.leftUpperLeg.rotation.set(collapse * 0.25, 0, 0);
+        visual.rightUpperLeg.rotation.set(-collapse * 0.2, 0, 0);
+        visual.leftLowerLeg.rotation.x = 0;
+        visual.rightLowerLeg.rotation.x = 0;
+        visual.head.rotation.set(visual.headTilt + collapse * 0.35, 0, 0);
         visual.jaw.rotation.x = 0.15 + collapse * 0.35;
-        if (visual.forearmL) visual.forearmL.rotation.x = -0.42 - collapse * 0.35;
-        if (visual.forearmR) visual.forearmR.rotation.x = -0.42 - collapse * 0.35;
         for (const entry of visual.mats) {
           entry.mat.emissive.setHex(entry.emissive);
           entry.mat.emissiveIntensity = entry.emissiveIntensity * 0.5;
@@ -1965,34 +2236,53 @@ export class GameRenderer {
         continue;
       }
 
-      const walk = zombie.moving ? Math.sin(zombie.bobPhase * 1.9) : 0;
+      const walk = Math.sin(zombie.bobPhase * 1.9) * anim.move;
+      // Pincang: tiap zombie menyeret satu kaki dengan kadar berbeda.
+      const limp = 1 - (zombie.id % 3) * 0.22;
       const idle = Math.sin(time * 1.7 + visual.phase);
       const bob = zombie.moving
-        ? Math.abs(Math.sin(zombie.bobPhase * 1.9)) * 0.055
+        ? Math.abs(Math.sin(zombie.bobPhase * 1.9)) * (visual.crawler ? 0.035 : 0.055)
         : idle * 0.012;
       const attackProgress =
         zombie.attackAnim > 0 ? Math.min(1, Math.max(0, 1 - zombie.attackAnim / 0.38)) : 0;
       const lunge = zombie.attackAnim > 0 ? Math.sin(attackProgress * Math.PI) : 0;
       const hitRecoil = zombie.hitFlash > 0 ? Math.min(1, zombie.hitFlash / 0.12) : 0;
+      const stride = visual.crawler ? 0.34 : 0.55;
 
       visual.rig.position.set(0, bob, lunge * 0.24 - hitRecoil * 0.05);
       visual.rig.rotation.set(
-        visual.lean + lunge * 0.14 - hitRecoil * 0.08,
+        0,
         0,
         Math.sin(time * 1.5 + visual.phase) * 0.025 + walk * 0.02,
       );
-      visual.legL.rotation.set(walk * 0.55, 0, 0);
-      visual.legR.rotation.set(-walk * 0.55, 0, 0);
-      visual.armL.rotation.set(visual.armBaseL - walk * 0.22 - lunge * 0.75, 0, -0.07 - walk * 0.05);
-      visual.armR.rotation.set(visual.armBaseR + walk * 0.22 - lunge * 0.75, 0, 0.07 - walk * 0.05);
-      if (visual.forearmL) {
-        visual.forearmL.rotation.x = -0.42 - lunge * 0.85 - walk * 0.2 - hitRecoil * 0.2;
-      }
-      if (visual.forearmR) {
-        visual.forearmR.rotation.x = -0.42 - lunge * 0.85 + walk * 0.2 - hitRecoil * 0.2;
-      }
-      visual.head.rotation.x = -lunge * 0.22 + idle * 0.03 + hitRecoil * 0.12;
-      visual.head.rotation.y = Math.sin(time * 0.9 + visual.phase * 1.7) * (zombie.moving ? 0.04 : 0.08);
+      visual.lowerTorso.rotation.x =
+        basePitch + lunge * 0.14 - hitRecoil * 0.08 + idle * 0.018;
+      visual.leftUpperLeg.rotation.set(walk * stride, 0, 0);
+      visual.rightUpperLeg.rotation.set(-walk * stride * limp, 0, 0);
+      visual.leftLowerLeg.rotation.x = Math.max(0, -walk) * stride * 1.1;
+      visual.rightLowerLeg.rotation.x = Math.max(0, walk) * stride * 1.1;
+      visual.leftUpperArm.rotation.set(
+        visual.armBaseL - walk * 0.22 - lunge * 0.75,
+        0,
+        -visual.armSpread - walk * 0.05,
+      );
+      visual.rightUpperArm.rotation.set(
+        visual.armBaseR + walk * 0.22 - lunge * 0.75,
+        0,
+        visual.armSpread - walk * 0.05,
+      );
+      visual.leftLowerArm.rotation.x = -0.42 - lunge * 0.85 - walk * 0.2 - hitRecoil * 0.2;
+      visual.rightLowerArm.rotation.x = -0.42 - lunge * 0.85 + walk * 0.2 - hitRecoil * 0.2;
+      visual.head.rotation.x = visual.headTilt - lunge * 0.22 + idle * 0.03 + hitRecoil * 0.12;
+      // Pinggul berputar saat melangkah; kepala menoleh ke pemain saat sadar.
+      visual.lowerTorso.rotation.y = walk * 0.14;
+      const toPlayer = Math.atan2(state.playerX - zombie.x, state.playerZ - zombie.z) - anim.yaw;
+      const target = zombie.alert
+        ? THREE.MathUtils.clamp(Math.atan2(Math.sin(toPlayer), Math.cos(toPlayer)), -0.7, 0.7)
+        : Math.sin(time * 0.6 + visual.phase) * 0.35;
+      anim.look = THREE.MathUtils.damp(anim.look ?? 0, target, 5, dt);
+      visual.head.rotation.y = anim.look - walk * 0.14;
+      visual.head.rotation.z = Math.sin(time * 1.1 + visual.phase * 2) * 0.09;
       visual.jaw.rotation.x =
         0.08 + lunge * 0.55 + Math.abs(walk) * 0.12 + Math.max(0, Math.sin(time * 2.3 + visual.phase)) * 0.04;
 
@@ -2059,40 +2349,56 @@ export class GameRenderer {
     }
   }
 
+  /** Tempatkan pool lampu pada obor terdekat pemain; slot 0 = paling dekat. */
+  private updateTorchLights(): void {
+    const px = this.camera.position.x;
+    const pz = this.camera.position.z;
+    const chosen: Torch[] = [];
+    for (const slot of this.torchLights) {
+      let best: Torch | null = null;
+      let bestDist = Infinity;
+      for (const torch of this.torches) {
+        if (chosen.includes(torch)) continue;
+        const dx = torch.x - px;
+        const dz = torch.z - pz;
+        const dist = dx * dx + dz * dz;
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = torch;
+        }
+      }
+      slot.torch = best;
+      if (best) {
+        chosen.push(best);
+        slot.light.position.set(best.x, 2.2, best.z);
+        slot.light.intensity = best.baseIntensity * best.flicker;
+        slot.light.visible = true;
+      } else {
+        slot.light.visible = false;
+      }
+    }
+  }
+
   /** Hanya obor terdekat yang membentuk bayangan; sisanya hemat biaya render. */
   private updateTorchShadows(time: number): void {
     const count = this.profile.shadows ? this.profile.torchShadowCount : 0;
-    const lit = this.torches.filter((torch) => torch.light !== null);
-    if (count <= 0 || lit.length === 0) {
-      for (const torch of lit) {
-        if (torch.light?.castShadow) torch.light.castShadow = false;
-      }
-      return;
-    }
-
-    const px = this.camera.position.x;
-    const pz = this.camera.position.z;
-    const nearest = lit
-      .map((torch) => ({ torch, distSq: (torch.x - px) * (torch.x - px) + (torch.z - pz) * (torch.z - pz) }))
-      .sort((a, b) => a.distSq - b.distSq)
-      .slice(0, Math.min(count, lit.length))
-      .map((entry) => entry.torch);
-    const selected = new Set<Torch>(nearest);
-
     let changed = false;
-    for (const torch of lit) {
-      const shouldCast = selected.has(torch);
-      if (torch.light && torch.light.castShadow !== shouldCast) {
-        torch.light.castShadow = shouldCast;
-        if (shouldCast) torch.light.shadow.needsUpdate = true;
+    for (let i = 0; i < this.torchLights.length; i++) {
+      const { light, torch } = this.torchLights[i];
+      const shouldCast = i < count && torch !== null;
+      if (light.castShadow !== shouldCast) {
+        light.castShadow = shouldCast;
+        if (shouldCast) light.shadow.needsUpdate = true;
         changed = true;
       }
     }
 
     if (changed || this.lastTorchShadowTime < 0 || time - this.lastTorchShadowTime >= TORCH_SHADOW_INTERVAL) {
       this.lastTorchShadowTime = time;
-      for (const torch of nearest) {
-        if (torch.light) torch.light.shadow.needsUpdate = true;
+      const shadowCount = Math.min(count, this.torchLights.length);
+      for (let i = 0; i < shadowCount; i++) {
+        const { light, torch } = this.torchLights[i];
+        if (torch && light.castShadow) light.shadow.needsUpdate = true;
       }
     }
   }
@@ -2113,8 +2419,8 @@ export class GameRenderer {
 
     for (const torch of this.torches) {
       const flicker =
-        0.86 + 0.1 * Math.sin(time * 11 + torch.phase) + 0.04 * Math.sin(time * 23.7 + torch.phase * 1.9);
-      if (torch.light) torch.light.intensity = torch.baseIntensity * flicker;
+        0.88 + 0.09 * Math.sin(time * 9 + torch.phase) + 0.03 * Math.sin(time * 19.3 + torch.phase * 1.9);
+      torch.flicker = flicker;
       const swayX = Math.sin(time * 17 + torch.phase);
       const swayZ = Math.cos(time * 13 + torch.phase * 1.3);
       torch.flameOuter.scale.set(1 + 0.08 * swayX, 0.92 + 0.16 * flicker, 1 + 0.08 * swayZ);
@@ -2127,6 +2433,7 @@ export class GameRenderer {
       const glowScale = 1.3 + 0.45 * flicker;
       torch.glow.scale.set(glowScale, glowScale * 1.2, 1);
     }
+    this.updateTorchLights();
 
     for (const mist of this.mists) {
       if (!mist.mesh.visible) continue;

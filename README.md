@@ -4,9 +4,9 @@ Game shooter escape dungeon 3D orang pertama (FPS) yang dibuat dengan **Three.js
 
 ## Fitur
 
-- **Labirin prosedural**: labirin 9×9 sel dengan seed acak tiap permainan, dinding bata/lantai/plafon bertekstur dengan bump & roughness, decal lumut/genangan/darah, obor berlapis dengan bara dan asap, kabut rendah, debu di kerucut senter, bayangan senter dan obor terdekat.
+- **Labirin prosedural**: labirin 9×9 sel dengan seed acak tiap permainan, dinding blok/lantai baseplate/plafon panel bertekstur Roblox kusam (bevel dan stud aus, lumut/noda/retakan dalam satu `CanvasTexture` per permukaan), decal lumut/genangan/darah, obor berlapis dengan bara dan asap (pool 6 lampu terdekat), kabut rendah, debu di kerucut senter, bayangan senter dan obor terdekat.
 - **Post-processing**: bloom HDR selektif (api obor, mata zombie, proyektil asam, kunci, muzzle flash, impact), color grading sinematik, vignette, grain film halus, dan denyut merah di tepi layar saat HP rendah.
-- **Polish karakter**: zombie berdetail (rahang & gigi, lengan beruas bercakar, tulang rusuk crawler, kantung lendir spitter) dengan animasi prosedural lunge, recoil saat kena tembak, dan roboh; viewmodel pistol (slide, sight, grip berpanel) dan pisau (bilah fuller, arc slash).
+- **Polish karakter**: zombie dengan struktur Roblox R15 (15 bagian tubuh) + estetika L4D2 (kulit pucat/hijau, kain sobek, noda darah, rahang & gigi terbuka, kantung lendir spitter) dengan animasi prosedural lunge, recoil saat kena tembak, dan roboh; viewmodel pistol (slide, sight, grip berpanel) dan pisau (bilah fuller, arc slash).
 - **Kontrol FPS**: pointer lock, gerak `WASD`/panah, collision dengan dinding, dan senjata yang terlihat di layar.
 - **Sistem tempur**:
   - Pistol hitscan: body shot 10 damage, headshot 20 damage, cooldown 0.22 detik.
@@ -14,7 +14,7 @@ Game shooter escape dungeon 3D orang pertama (FPS) yang dibuat dengan **Three.js
   - Efek tracer, muzzle flash dua lapis, impact darah/percikan/asam dengan droplet, hitmarker, recoil, slide blowback pistol, dan arc tebasan pisau.
 - **5 jenis zombie** dengan AI dan perilaku berbeda (lihat tabel di bawah).
 - **Kesulitan**: tiga tingkat (Mudah, Normal, Sulit) yang mengubah jumlah zombie, pengali damage, dan amunisi awal.
-- **Pengaturan**: kualitas grafis (Tinggi/Sedang/Rendah), volume, sensitivitas mouse, opsi pengurangan guncangan/kilatan, serta rekor waktu tercepat per kesulitan; tersimpan di `localStorage` browser.
+- **Pengaturan**: kualitas grafis (Tinggi/Sedang/Rendah), volume, bisukan suara (mute), sensitivitas mouse, opsi pengurangan guncangan/kilatan, serta rekor waktu tercepat per kesulitan; tersimpan di `localStorage` browser.
 - **Survival**: HP pemain 100, i-frame 0.6 detik setelah kena serangan, knockback, layar bergetar, dan vignette merah.
 - **Item**:
   - 9 kotak amunisi (masing-masing +5 peluru; amunisi awal 10, maksimal 40).
@@ -23,7 +23,7 @@ Game shooter escape dungeon 3D orang pertama (FPS) yang dibuat dengan **Three.js
   - Drop amunisi dari zombie: peluang 60%, berisi 1–2 peluru.
 - **Minimap**: tersembunyi sampai Peta Tua ditemukan. Tampil north-up, menandai jejak lorong yang sudah dikunjungi, posisi pemain, dan pintu keluar hanya setelah kunci dibawa. Tekan `M` untuk memperbesar (200 px → 380 px).
 - **HUD & overlay**: bar HP, amunisi, kunci, jumlah zombie terbunuh, waktu, petunjuk interaksi, toast, overlay jeda dengan pengaturan, serta overlay menang/kalah dengan statistik dan rekor waktu. Restart dilakukan di dalam halaman tanpa memuat ulang.
-- **Audio prosedural**: efek suara WebAudio untuk tembakan, pisau, kena pukul, zombie, erangan, ludah asam, item, pintu, kemenangan, dan kekalahan.
+- **Audio prosedural**: efek suara WebAudio untuk tembakan, pisau, kena pukul, zombie, erangan, ludah asam, item, pintu, kemenangan, dan kekalahan, ditambah langkah kaki saat pemain bergerak, detak jantung yang makin cepat saat HP menurun (< 60%), geraman zombie saat mulai menyerang, stinger disonan pada momen bahaya, serta kontrol volume/mute yang ikut meredam saat mode kurangi efek aktif.
 
 ## Teknologi
 
@@ -76,7 +76,7 @@ Buka **http://127.0.0.1:5173/**, lalu klik di mana saja pada layar untuk mulai b
 | `M` | Memperbesar / mengecilkan peta |
 | `Esc` | Melepas pointer lock (jeda) |
 
-Saat jeda (`Esc`) atau setelah menang/kalah, overlay menampilkan panel pengaturan: kesulitan, kualitas grafis (Tinggi/Sedang/Rendah), volume, sensitivitas mouse, opsi kurangi guncangan/kilatan, dan tombol **Mulai baru**. Mengganti kesulitan langsung memulai permainan baru. Setelah menang atau kalah, klik overlay (atau tombol **Mulai baru**) untuk mengulang permainan tanpa memuat ulang halaman.
+Saat jeda (`Esc`) atau setelah menang/kalah, overlay menampilkan panel pengaturan: kesulitan, kualitas grafis (Tinggi/Sedang/Rendah), volume, bisukan suara, sensitivitas mouse, opsi kurangi guncangan/kilatan, dan tombol **Mulai baru**. Mengganti kesulitan langsung memulai permainan baru. Setelah menang atau kalah, klik overlay (atau tombol **Mulai baru**) untuk mengulang permainan tanpa memuat ulang halaman.
 
 ## Alur Permainan
 
@@ -139,7 +139,7 @@ Saat jeda (`Esc`) atau setelah menang/kalah, overlay menampilkan panel pengatura
     │   ├── world.ts            # Proyektil, pickup, pintu, efek
     │   ├── toast.ts            # Pesan singkat
     │   ├── input.ts            # Keyboard, mouse, pointer lock
-    │   ├── audio.ts            # Efek suara WebAudio prosedural
+    │   ├── audio.ts            # Efek suara, langkah kaki, detak jantung WebAudio prosedural
     │   ├── textures.ts         # Tekstur prosedural (albedo/bump/roughness), decal, mist
     │   ├── particles.ts        # Partikel bara/asap obor dan debu di kerucut senter
     │   └── renderer.ts         # Scene Three.js, dungeon, zombie, item, efek, senjata, bayangan, post-processing
