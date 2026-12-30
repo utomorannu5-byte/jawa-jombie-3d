@@ -22,6 +22,42 @@ export class GameInput {
   private reloadRequested = false;
   private slotRequested = 0;
   private locked = false;
+  private touch = false;
+
+  public enableTouch(): void {
+    this.touch = true;
+  }
+
+  public hold(code: string, down: boolean): void {
+    if (down) this.pressed.add(code);
+    else this.pressed.delete(code);
+  }
+
+  public addLook(dx: number, dy: number): void {
+    this.lookDX += dx;
+    this.lookDY += dy;
+  }
+
+  public tap(action: 'shoot' | 'reload' | 'melee' | 'interact' | 'map' | 'gunSlot' | 'knifeSlot'): void {
+    if (!this.locked) return;
+    if (action === 'shoot') this.shootRequested = true;
+    else if (action === 'reload') this.reloadRequested = true;
+    else if (action === 'melee') this.meleeRequested = true;
+    else if (action === 'interact') this.interactRequested = true;
+    else if (action === 'map') this.toggleMapRequested = true;
+    else this.slotRequested = action === 'gunSlot' ? 1 : 2;
+  }
+
+  /** Lepas kendali (jeda). Di HP tidak ada pointer lock. */
+  public release(): void {
+    if (this.touch) {
+      this.locked = false;
+      this.pressed.clear();
+      this.lookDX = this.lookDY = 0;
+    } else {
+      document.exitPointerLock();
+    }
+  }
 
   constructor(private readonly element: HTMLElement) {
     window.addEventListener('keydown', this.onKeyDown);
@@ -59,6 +95,7 @@ export class GameInput {
   };
 
   private onBlur = (): void => {
+    if (this.touch) this.locked = false; // pindah aplikasi = jeda
     this.pressed.clear();
   };
 
@@ -69,7 +106,7 @@ export class GameInput {
   };
 
   private onMouseDown = (event: MouseEvent): void => {
-    if (!this.locked || event.button !== 0) return;
+    if (this.touch || !this.locked || event.button !== 0) return;
     this.shootRequested = true;
   };
 
@@ -94,6 +131,12 @@ export class GameInput {
 
   public requestPointerLock(): void {
     if (this.locked) return;
+    if (this.touch) {
+      this.locked = true;
+      // Layar penuh bila didukung (Android); iPhone mengabaikannya.
+      document.documentElement.requestFullscreen?.().catch(() => undefined);
+      return;
+    }
     try {
       const result = this.element.requestPointerLock() as unknown;
       if (result instanceof Promise) {

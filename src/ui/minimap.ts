@@ -28,13 +28,17 @@ export function createMinimap(root: HTMLElement): MinimapController {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D tidak tersedia');
 
+  // Di HP peta kecil dan tombol Peta hanya menampilkan/menyembunyikan.
+  const touch = document.documentElement.classList.contains('touch');
   let visible = false;
   let expanded = false;
   let lastSize = 0;
   let lastDpr = 0;
 
   const draw = (state: SimState): void => {
-    const size = expanded ? EXPANDED_SIZE : NORMAL_SIZE;
+    const size = touch
+      ? Math.round(Math.min(130, Math.max(90, window.innerHeight * 0.27)))
+      : expanded ? EXPANDED_SIZE : NORMAL_SIZE;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (size !== lastSize || dpr !== lastDpr) {
       lastSize = size;
@@ -139,6 +143,10 @@ export function createMinimap(root: HTMLElement): MinimapController {
     },
     toggleExpanded() {
       if (!visible) return;
+      if (touch) {
+        container.classList.toggle('touch-hidden');
+        return;
+      }
       expanded = !expanded;
       container.classList.toggle('expanded', expanded);
     },

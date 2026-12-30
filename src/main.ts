@@ -1,3 +1,4 @@
+import { createTouchControls, isTouchDevice } from './ui/touch';
 import { GameAudio } from './game/audio';
 import { GameInput } from './game/input';
 import { GameRenderer } from './game/renderer';
@@ -18,6 +19,7 @@ let state = newState();
 let gameRenderer = new GameRenderer(app, state, settings.quality);
 gameRenderer.reduceEffects = settings.reduceEffects;
 const input = new GameInput(app);
+const touch = isTouchDevice() ? createTouchControls(input) : null;
 const audio = new GameAudio();
 audio.setVolume(settings.volume);
 audio.setMuted(settings.muted);
@@ -122,10 +124,11 @@ function frame(now: number): void {
   }
 
   if (state.status !== 'playing' && input.isPointerLocked()) {
-    document.exitPointerLock();
+    input.release();
   }
 
   const locked = input.isPointerLocked();
+  touch?.update(state, locked && state.status === 'playing');
   const moving =
     locked &&
     state.status === 'playing' &&
