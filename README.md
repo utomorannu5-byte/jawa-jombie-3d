@@ -1,6 +1,6 @@
-# Jawa Jombie
+# Jawa Jombie 3D
 
-*Gua Belanda Bojong Kenyot* — by **uTomoGimbot**
+_Gua Belanda Bojong Kenyot_ — by **uTomoGimbot**
 
 Game FPS horor di browser (PC dan HP): cari kunci, temukan pintu keluar, dan bertahan dari zombie di gua peninggalan kolonial. Dibuat dengan Three.js, TypeScript, dan Vite. Model, tekstur, dan suara dibuat secara prosedural; font dibundel lewat paket `@fontsource`.
 
@@ -15,16 +15,16 @@ Game FPS horor di browser (PC dan HP): cari kunci, temukan pintu keluar, dan ber
 
 ## Kontrol PC
 
-| Tombol | Aksi |
-| --- | --- |
-| `W A S D` / panah | Bergerak |
-| Mouse, klik kiri | Membidik, menembak/menebas |
-| `R` | Reload (otomatis saat kosong) |
-| `1` / `2` | Shotgun / pisau |
-| `F` | Tebasan cepat |
-| `E` | Membuka pintu (butuh kunci) |
-| `M` | Memperbesar peta |
-| `Esc` | Jeda |
+| Tombol            | Aksi                          |
+| ----------------- | ----------------------------- |
+| `W A S D` / panah | Bergerak                      |
+| Mouse, klik kiri  | Membidik, menembak/menebas    |
+| `R`               | Reload (otomatis saat kosong) |
+| `1` / `2`         | Shotgun / pisau               |
+| `F`               | Tebasan cepat                 |
+| `E`               | Membuka pintu (butuh kunci)   |
+| `M`               | Memperbesar peta              |
+| `Esc`             | Jeda                          |
 
 ## Kontrol HP (mode mendatar)
 
