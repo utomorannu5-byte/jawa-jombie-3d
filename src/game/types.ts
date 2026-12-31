@@ -137,6 +137,25 @@ export interface Zombie {
   spitCooldown: number;
   bobPhase: number;
   /** Ingatan AI: posisi terakhir pemain dan sisa waktu mencari. */
+  /** Walker: anggota tubuh yang sudah putus/terluka. */
+  lostArmL?: boolean;
+  lostArmR?: boolean;
+  lostLegL?: boolean;
+  lostLegR?: boolean;
+  stagger?: number;
+  swell?: number;
+  climb?: number;
+  /** Arah dinding tempat crawler menempel (0,0 = atap). */
+  wallX?: number;
+  wallZ?: number;
+  leap?: number;
+  leapX?: number;
+  leapZ?: number;
+  windup?: number;
+  weave?: number;
+  weaveTimer?: number;
+  stuck?: number;
+  escape?: number;
   lastX?: number;
   lastZ?: number;
   memory?: number;
@@ -189,6 +208,7 @@ export interface SimState {
   switchTimer: number;
   hurtFromX: number;
   hurtFromZ: number;
+  acidPools: { x: number; z: number; ttl: number }[];
   maxAmmo: number;
   shotCooldown: number;
   shotsFired: number;

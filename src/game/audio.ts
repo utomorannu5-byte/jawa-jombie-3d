@@ -17,6 +17,8 @@ export class GameAudio {
   private droneOn = false;
   private tension: GainNode | null = null;
   private dripTimer = 3;
+  private cues = new WeakSet<object>();
+  private cued = new Set<string>();
   private vocalTimers = new Map<number, number>();
 
   public setVolume(volume: number): void {
@@ -83,6 +85,7 @@ export class GameAudio {
     this.droneOn = false;
     this.tension = null;
     this.vocalTimers.clear();
+    this.cued.clear();
     this.footstepTimer = 0;
     this.heartbeatTimer = 0;
   }
@@ -211,6 +214,32 @@ export class GameAudio {
     this.tone(ctx, 'sine', 125, 52, 0.16, 0.16, 0.38 * scale);
   }
 
+  /** Suara khas tiap jenis zombie. */
+  private voice(ctx: AudioContext, type: string): void {
+    const p = 0.9 + Math.random() * 0.2;
+    if (type === 'brute') {
+      // Geraman berat dan napas basah.
+      this.tone(ctx, 'sawtooth', 70 * p, 38 * p, 0, 1.2, 0.45);
+      this.noise(ctx, 0.1, 0.9, 0.22, 'lowpass', 300);
+    } else if (type === 'runner') {
+      // Jeritan pendek beruntun.
+      for (let i = 0; i < 3; i++) this.tone(ctx, 'sawtooth', 520 * p, 310 * p, i * 0.16, 0.12, 0.16);
+    } else if (type === 'crawler') {
+      // Klik dan desis seperti serangga.
+      for (let i = 0; i < 7; i++) this.noise(ctx, i * 0.07, 0.025, 0.3, 'bandpass', 2400 * p);
+      this.noise(ctx, 0.5, 0.4, 0.14, 'highpass', 4000);
+    } else if (type === 'spitter') {
+      // Rintihan perempuan dan gumaman basah.
+      this.tone(ctx, 'sine', 620 * p, 430 * p, 0, 0.7, 0.2);
+      this.tone(ctx, 'triangle', 650 * p, 380 * p, 0.55, 0.8, 0.14);
+      this.noise(ctx, 1.1, 0.2, 0.14, 'bandpass', 800);
+    } else {
+      this.tone(ctx, 'sawtooth', 118 * p, 68 * p, 0, 0.8, 0.28);
+      this.tone(ctx, 'sawtooth', 109 * p, 74 * p, 0.07, 0.7, 0.2);
+      this.noise(ctx, 0, 0.55, 0.14, 'bandpass', 500 * p);
+    }
+  }
+
   /** Redam musik ketegangan saat jeda atau permainan selesai. */
   public calm(): void {
     if (this.ctx && this.tension) this.tension.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
@@ -280,6 +309,26 @@ export class GameAudio {
       l.setOrientation(fx, 0, fz, 0, 1, 0);
     }
 
+    // Ledakan brute.
+    for (const pool of state.acidPools) {
+      if (this.cues.has(pool)) continue;
+      this.cues.add(pool);
+      this.noise(ctx, 0, 0.9, 0.8, 'lowpass', 600);
+      this.tone(ctx, 'sine', 90, 28, 0, 0.8, 0.7);
+      this.noise(ctx, 0.08, 0.6, 0.3, 'bandpass', 2600);
+    }
+    // Aba-aba serangan: brute membengkak, crawler mendesis, spitter menarik napas.
+    for (const z of state.zombies) {
+      const cue = z.swell ? 'swell' : z.leap ? 'leap' : z.windup && z.windup > 0 ? 'spit' : '';
+      for (const name of ['swell', 'leap', 'spit']) if (name !== cue) this.cued.delete(z.id + name);
+      if (!cue || !z.alive || this.cued.has(z.id + cue)) continue;
+      this.cued.add(z.id + cue);
+      if (cue === 'swell') {
+        for (let i = 0; i < 7; i++) this.tone(ctx, 'sawtooth', 55 + i * 12, 80 + i * 16, i * (0.42 - i * 0.03), 0.2, 0.3);
+      } else if (cue === 'leap') this.noise(ctx, 0, 0.45, 0.35, 'highpass', 3500);
+      else this.noise(ctx, 0, 0.55, 0.3, 'bandpass', 900);
+    }
+
     for (const z of state.zombies) {
       if (!z.alive) continue;
       const wait = (this.vocalTimers.get(z.id) ?? Math.random() * 3) - dt;
@@ -304,12 +353,8 @@ export class GameAudio {
       const clear = hasLineOfSight(state.maze, z.x, z.z, state.playerX, state.playerZ);
       muffle.frequency.value = clear ? 3000 : 350;
       muffle.connect(panner).connect(this.master);
-      const pitch = z.type === 'brute' ? 0.65 : z.type === 'runner' || z.type === 'crawler' ? 1.35 : 1;
-      const p = pitch * (0.9 + Math.random() * 0.2);
       this.out = muffle;
-      this.tone(ctx, 'sawtooth', 118 * p, 68 * p, 0, 0.8, 0.28);
-      this.tone(ctx, 'sawtooth', 109 * p, 74 * p, 0.07, 0.7, 0.2);
-      this.noise(ctx, 0, 0.55, 0.14, 'bandpass', 500 * p);
+      this.voice(ctx, z.type);
       this.out = null;
       window.setTimeout(() => panner.disconnect(), 1500);
     }

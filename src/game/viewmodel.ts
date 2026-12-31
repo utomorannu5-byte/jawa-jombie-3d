@@ -49,24 +49,72 @@ function tube(r: number, len: number): THREE.BufferGeometry {
   return new THREE.CylinderGeometry(r, r, len, 20).rotateX(Math.PI / 2);
 }
 
-/** Tangan bergaya R15 membulat: telapak, jari, dan lengan baju. */
-function hand(side: 1 | -1): THREE.Group {
-  const skin = material(worn('#8f6a50', '#3a140e', '#5a0a06'), 0, 0.8);
-  const cloth = material(worn('#3d4236', '#171a12', '#6b6f5c'), 0, 0.95);
-  const g = new THREE.Group();
-  add(g, box(0.085, 0.06, 0.1), skin, 0, 0, 0);
-  for (let i = 0; i < 4; i++) {
-    add(g, new THREE.CapsuleGeometry(0.013, 0.05, 3, 8), skin, -side * 0.035, 0.028, -0.036 + i * 0.025).rotation.z = side * 0.9;
+type V = [number, number, number];
+
+/** Ruas jari melengkung dengan ujung membulat. */
+function finger(g: THREE.Group, a: V, b: V, c: V, r: number, glove: THREE.Material, skin: THREE.Material): void {
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(...a), new THREE.Vector3(...b), new THREE.Vector3(...c));
+  const mid = curve.getPoint(0.55);
+  // Sarung tangan tanpa ujung jari: pangkal kulit sarung, ujung kulit tangan.
+  const half = (from: number, to: number): THREE.CatmullRomCurve3 =>
+    new THREE.CatmullRomCurve3(Array.from({ length: 6 }, (_, i) => curve.getPoint(from + ((to - from) * i) / 5)));
+  add(g, new THREE.TubeGeometry(half(0, 0.55), 10, r * 1.12, 10), glove, 0, 0, 0);
+  add(g, new THREE.TubeGeometry(half(0.55, 1), 10, r * 0.95, 10), skin, 0, 0, 0);
+  add(g, new THREE.SphereGeometry(r * 1.2, 10, 8), glove, mid.x, mid.y, mid.z);
+  add(g, new THREE.SphereGeometry(r * 0.95, 10, 8), skin, ...c);
+}
+
+/** Tabung meruncing sepanjang +z, dengan lipatan bila `wrinkle` > 0. */
+function limb(from: number, to: number, start: number, end: number, wrinkle = 0): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(end, start, to - from, 20, 16).rotateX(Math.PI / 2).translate(0, 0, (from + to) / 2);
+  const p = geo.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const k = 1 + Math.sin(p.getZ(i) * 85 + Math.atan2(p.getY(i), p.getX(i)) * 2) * wrinkle;
+    p.setXY(i, p.getX(i) * k, p.getY(i) * k);
   }
-  add(g, new THREE.CapsuleGeometry(0.016, 0.04, 3, 8), skin, side * 0.045, 0.025, -0.02, 1.2);
-  const arm = new THREE.Group();
-  arm.position.set(side * 0.02, -0.02, 0.05);
-  arm.rotation.set(0.5, side * 0.3, 0);
-  add(arm, new THREE.CapsuleGeometry(0.036, 0.08, 4, 12), skin, 0, 0, 0.05, Math.PI / 2);
-  add(arm, new THREE.CapsuleGeometry(0.052, 0.55, 4, 12), cloth, 0, 0, 0.39, Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Tangan bersarung yang menggenggam: telapak di titik asal, benda berada di atasnya. */
+function hand(side: 1 | -1, trigger = false): THREE.Group {
+  const skin = material(worn('#8f6a50', '#3a140e', '#5a0a06'), 0, 0.75);
+  const glove = material(worn('#2e2218', '#0d0906', '#6b5236'), 0.05, 0.85);
+  const jacket = material(worn('#3d4236', '#171a12', '#6b6f5c'), 0, 0.95);
   const bandage = material(worn('#a89c84', '#4a0a06', '#6b5f48'), 0, 1);
-  add(arm, new THREE.CylinderGeometry(0.041, 0.041, 0.06, 14), bandage, 0, 0, 0.06, Math.PI / 2);
+  const g = new THREE.Group();
+  const f = -side; // sisi tempat jari melingkar
+  add(g, box(0.082, 0.042, 0.1), glove, 0, -0.008, 0);
+  for (let i = 0; i < 4; i++) {
+    const z = -0.038 + i * 0.026;
+    if (trigger && i === 0) finger(g, [0.025, -0.005, -0.035], [0.042, 0.008, -0.075], [-0.004, 0.016, -0.078], 0.012, glove, skin);
+    else finger(g, [f * 0.025, -0.014, z], [f * 0.075, -0.012, z], [f * 0.054, 0.052 - i * 0.003, z], 0.0122, glove, skin);
+  }
+  finger(g, [-f * 0.028, -0.008, 0.025], [-f * 0.074, 0.008, -0.005], [-f * 0.05, 0.05, -0.045], 0.015, glove, skin);
+
+  const arm = new THREE.Group();
+  arm.position.set(side * 0.012, -0.022, 0.04);
+  const dir = new THREE.Vector3(side * (side > 0 ? 0.34 : 0.55), -0.46, 0.8).normalize();
+  arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+  add(arm, limb(0, 0.2, 0.032, 0.054), skin, 0, 0, 0);
+  add(arm, new THREE.TorusGeometry(0.035, 0.008, 8, 24), glove, 0, 0, 0.012);
+  add(arm, limb(0.17, 0.72, 0.064, 0.092, 0.07), jacket, 0, 0, 0);
+  // Manset tergulung.
+  for (const [z, r] of [[0.175, 0.058], [0.2, 0.063]]) add(arm, new THREE.TorusGeometry(r, 0.013, 8, 24), jacket, 0, 0, z);
+  if (side > 0) {
+    for (let i = 0; i < 5; i++) {
+      add(arm, new THREE.TorusGeometry(0.04 + i * 0.0026, 0.006, 6, 24), bandage, 0, 0, 0.065 + i * 0.015).rotation.y = i % 2 ? 0.12 : -0.08;
+    }
+  } else {
+    // Jam tangan tua.
+    add(arm, new THREE.TorusGeometry(0.038, 0.01, 8, 24), glove, 0, 0, 0.055);
+    const brass = material(worn('#8a6a2c', '#3a2a10', '#e0c070'), 0.8, 0.45);
+    add(arm, new THREE.CylinderGeometry(0.022, 0.022, 0.012, 20), brass, 0, 0.047, 0.055);
+    add(arm, new THREE.CircleGeometry(0.017, 20).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xcfc6a8, roughness: 0.3 }), 0, 0.0545, 0.055);
+  }
   g.add(arm);
+  // Ukuran tangan tidak ikut mengecil bersama senjata.
+  g.scale.setScalar(1.3);
   return g;
 }
 
@@ -115,7 +163,7 @@ export function buildShotgun(group: THREE.Group): THREE.Group {
   add(barrels, box(0.12, 0.06, 0.22), wood, 0, -0.008, -0.16);
   group.add(barrels);
 
-  const right = hand(1);
+  const right = hand(1, true);
   right.position.set(0.01, -0.085, 0.15);
   const left = hand(-1);
   group.add(right, left);
@@ -137,12 +185,18 @@ function key(p: number, frames: [number, number][]): number {
 }
 
 /** p = kemajuan reload 0..1 (0 = tidak reload). Dipanggil setelah posisi dasar senjata diatur. */
-export function animateViewModel(group: THREE.Group, barrels: THREE.Group, p: number, yaw: number): void {
+export function animateViewModel(group: THREE.Group, barrels: THREE.Group, p: number, yaw: number, time: number, moving: boolean, hp: number, kick: number): void {
   const rig = group.userData.rig as Rig;
   const open = key(p, [[0, 0], [0.1, 0], [0.24, 1.1], [0.31, 0.95], [0.82, 1], [0.9, -0.06], [1, 0]]);
   const tilt = key(p, [[0, 0], [0.18, 1], [0.8, 1], [1, 0]]);
   const jolt = key(p, [[0, 0], [0.86, 0], [0.91, 1], [1, 0]]);
   barrels.rotation.x = -open * 0.6;
+
+  // Napas, ayunan langkah, hentakan tembakan, dan gemetar saat HP rendah.
+  const shake = hp < 0.35 ? (0.35 - hp) * 0.012 : 0;
+  group.position.x += (moving ? Math.sin(time * 7.5) * 0.007 : 0) + Math.sin(time * 41) * shake;
+  group.position.y += Math.sin(time * 1.7) * 0.004 + (moving ? Math.abs(Math.cos(time * 7.5)) * 0.008 : 0) + Math.sin(time * 53) * shake;
+  group.rotation.x += kick * 0.05;
 
   // Senjata tertinggal sedikit saat pemain menoleh.
   const turn = Math.atan2(Math.sin(yaw - rig.yaw), Math.cos(yaw - rig.yaw));
@@ -157,7 +211,7 @@ export function animateViewModel(group: THREE.Group, barrels: THREE.Group, p: nu
   const lx = key(p, [[0, 0], [0.3, 0], [0.45, -0.18], [0.66, -0.02], [0.78, 0]]);
   const ly = key(p, [[0, -0.05], [0.3, -0.08], [0.45, -0.34], [0.66, 0.09], [0.74, 0.04], [0.85, -0.075], [1, -0.05]]);
   const lz = key(p, [[0, -0.2], [0.3, -0.2], [0.45, 0.05], [0.66, 0.02], [0.76, -0.02], [0.86, -0.2], [1, -0.2]]);
-  rig.left.position.set(lx, ly, lz);
+  rig.left.position.set(lx, ly, lz + kick * 0.025);
 
   rig.shells.forEach((shell, i) => {
     const x = i === 0 ? -0.032 : 0.032;
@@ -180,8 +234,17 @@ export function animateViewModel(group: THREE.Group, barrels: THREE.Group, p: nu
 }
 
 export function addKnifeArm(knife: THREE.Group): void {
+  // Bilah berkarat dan sedikit lebih besar.
+  const rust = worn('#8b8e90', '#5a2a10', '#e8ecee');
+  knife.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial && o.material.metalness > 0.4) {
+      o.material.map = rust;
+    }
+  });
+  knife.scale.setScalar(1.2);
   const h = hand(1);
-  h.position.set(0, -0.02, 0.08);
+  h.position.set(0, -0.045, 0.08);
+  h.scale.setScalar(1.05);
   knife.add(h);
 }
 

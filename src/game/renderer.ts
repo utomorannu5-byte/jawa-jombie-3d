@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildCave } from './cave';
-import { decorateZombie } from './horror';
+import { BlastFx } from './blast';
+import { addBruteBelly, decorateZombie } from './horror';
 import { buildProps } from './props';
 import { addKnifeArm, animateViewModel, buildShotgun, enableDepth } from './viewmodel';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -1952,7 +1953,7 @@ export class GameRenderer {
     this.gunGroup.rotation.y = bobSwayX * 0.8;
     // Slide mundur (blowback) saat menembak.
     const progress01 = state.reloadTimer > 0 ? 1 - state.reloadTimer / RELOAD_TIME : 0;
-    animateViewModel(this.gunGroup, this.gunSlide, progress01, state.playerYaw);
+    animateViewModel(this.gunGroup, this.gunSlide, progress01, state.playerYaw, time, state.playerMoving, state.playerHp / 100, this.reduceEffects ? 0 : Math.max(0, state.shotCooldown - 0.35) / 0.2);
 
     const flashActive =
       state.status === 'playing' && state.shotCooldown > FIRE_COOLDOWN - 0.055;
@@ -2043,6 +2044,27 @@ export class GameRenderer {
     }
   }
 
+  private acidMeshes: THREE.Mesh[] = [];
+  private blastFx: BlastFx | null = null;
+  private readonly acidGeometry = new THREE.CircleGeometry(1.3, 24).rotateX(-Math.PI / 2);
+  private readonly acidMaterial = new THREE.MeshBasicMaterial({ color: 0x5cff1a, transparent: true, opacity: 0.55, depthWrite: false });
+
+  private syncAcid(state: SimState): void {
+    while (this.acidMeshes.length < state.acidPools.length) {
+      const mesh = new THREE.Mesh(this.acidGeometry, this.acidMaterial);
+      this.scene.add(mesh);
+      this.acidMeshes.push(mesh);
+    }
+    this.acidMeshes.forEach((mesh, i) => {
+      const pool = state.acidPools[i];
+      mesh.visible = !!pool;
+      if (pool) {
+        mesh.position.set(pool.x, 0.06, pool.z);
+        mesh.scale.setScalar(Math.min(1, pool.ttl));
+      }
+    });
+  }
+
   private syncZombies(state: SimState, time: number): void {
     const active = new Set<number>();
 
@@ -2051,7 +2073,8 @@ export class GameRenderer {
       let visual = this.zombieVisuals.get(zombie.id);
       if (!visual) {
         visual = this.buildZombieVisual(zombie.type, zombie.id * 1.37);
-        decorateZombie(visual.group, visual.head, zombie.id, this.profile.msaa >= 4 ? 3 : this.profile.msaa >= 2 ? 2 : 1);
+        decorateZombie(visual.group, visual.head, zombie.id, this.profile.msaa >= 4 ? 3 : this.profile.msaa >= 2 ? 2 : 1, zombie.type === 'spitter');
+        if (zombie.type === 'brute') addBruteBelly(visual.group, visual.upperTorso, visual.head, [visual.leftUpperArm, visual.rightUpperArm]);
         this.zombieVisuals.set(zombie.id, visual);
         this.scene.add(visual.group);
       }
@@ -2068,7 +2091,33 @@ export class GameRenderer {
       anim.yaw = prevYaw + turn * (1 - Math.exp(-10 * dt));
       group.rotation.y = anim.yaw;
 
-      const basePitch = visual.crouch + visual.lean;
+      // Spitter menunduk, lalu menegak saat akan meludah.
+      const hunch = zombie.type === 'spitter' && !(zombie.windup && zombie.windup > 0) && zombie.attackAnim <= 0 ? 0.4 : 0;
+      const basePitch = visual.crouch + visual.lean + hunch;
+      // Brute membengkak; crawler terbalik saat menempel di atap.
+      const swell = zombie.swell ?? 0;
+      const pulse = swell ? Math.sin(time * 25) * 0.04 * swell : 0;
+      const belly = group.userData.belly as THREE.Object3D | undefined;
+      belly?.scale.set(1 + swell * 1.5 + pulse * 3, 1 + swell + pulse * 3, 1 + swell * 1.3 + pulse * 3);
+      visual.upperTorso.scale.set(1 + swell * 0.25, 1, 1 + swell * 0.25);
+      const climb = zombie.climb ?? 0;
+      const clinging = climb > 0.3 && !(zombie.leap && zombie.leap > 0.4);
+      const wx = zombie.wallX ?? 0;
+      const wz = zombie.wallZ ?? 0;
+      const onWall = clinging && (wx !== 0 || wz !== 0);
+      const onRoof = clinging && !onWall;
+      const side = Math.sign(wx * Math.cos(anim.yaw) - wz * Math.sin(anim.yaw)) || 1;
+      const data = group.userData as { roll?: number };
+      data.roll = THREE.MathUtils.damp(data.roll ?? 0, onWall ? (side * Math.PI) / 2 : onRoof ? Math.PI : 0, 9, dt);
+      group.rotation.z = data.roll;
+      group.position.y = climb + (onRoof ? 0.8 : 0);
+      if (onWall) group.position.set(zombie.x + wx * 0.28, climb, zombie.z + wz * 0.28);
+      visual.leftUpperArm.visible = !zombie.lostArmL;
+      visual.rightUpperArm.visible = !zombie.lostArmR;
+      visual.leftLowerLeg.visible = !zombie.lostLegL;
+      visual.rightLowerLeg.visible = !zombie.lostLegR;
+      if (zombie.lostLegL && zombie.lostLegR) group.position.y = -0.45;
+      else if (zombie.lostLegL || zombie.lostLegR) group.rotation.z = (zombie.lostLegL ? -0.12 : 0.12) + Math.sin(zombie.bobPhase * 1.9) * 0.08;
 
       if (!zombie.alive) {
         const collapse = Math.min(1, Math.max(0, 1 - zombie.deathTimer / DEATH_ANIM_TIME));
@@ -2311,6 +2360,9 @@ export class GameRenderer {
     this.particles.update(dt, time, this.camera.position, this.forwardVec);
 
     this.syncZombies(state, time);
+    this.syncAcid(state);
+    this.blastFx ??= new BlastFx(this.scene);
+    this.blastFx.update(state, time, this.profile.msaa, this.reduceEffects);
     this.syncProjectiles(state, time);
     this.syncDrops(state, time);
     this.syncEffects(state, time, dt);
@@ -2332,6 +2384,7 @@ export class GameRenderer {
   }
 
   public dispose(): void {
+    this.blastFx?.dispose();
     window.removeEventListener('resize', this.onResize);
     this.disposeComposer();
     const disposeScene = (root: THREE.Object3D): void => {

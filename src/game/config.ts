@@ -6,8 +6,8 @@ export const ZOMBIE_COUNT = 5;
 
 export const DIFFICULTIES = {
   easy: { zombieCount: 3, damageMul: 0.6, startAmmo: 16 },
-  normal: { zombieCount: ZOMBIE_COUNT, damageMul: 1, startAmmo: START_AMMO },
-  hard: { zombieCount: 7, damageMul: 1.4, startAmmo: 8 },
+  normal: { zombieCount: 8, damageMul: 1, startAmmo: START_AMMO },
+  hard: { zombieCount: 12, damageMul: 1.4, startAmmo: 8 },
 } as const;
 export type Difficulty = keyof typeof DIFFICULTIES;
 
@@ -87,7 +87,7 @@ export const ZOMBIE_CONFIGS: readonly ZombieConfig[] = [
   {
     type: 'runner',
     hp: 25,
-    speed: 3.2,
+    speed: 4.2,
     damage: 8,
     radius: 0.35,
     attackInterval: 0.9,
@@ -129,7 +129,7 @@ export const ZOMBIE_CONFIGS: readonly ZombieConfig[] = [
   {
     type: 'crawler',
     hp: 20,
-    speed: 2.2,
+    speed: 3.0,
     damage: 6,
     radius: 0.3,
     attackInterval: 0.7,

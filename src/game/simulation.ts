@@ -1,3 +1,4 @@
+import { hurtPlayer } from './combat';
 import { tryFire, tryMelee, tryReload, updateReload } from './combat';
 import { CLIP_SIZE, FLOW_UPDATE_INTERVAL, LOOK_SENSITIVITY, MAX_AMMO, PITCH_LIMIT, PLAYER_MAX_HP, PLAYER_RADIUS, PLAYER_SPEED } from './config';
 import { DIFFICULTIES, type Difficulty } from './config';
@@ -61,6 +62,7 @@ export function createInitialState(
     switchTimer: 0,
     hurtFromX: 0,
     hurtFromZ: 0,
+    acidPools: [],
     maxAmmo: MAX_AMMO,
     shotCooldown: 0,
     shotsFired: 0,
@@ -82,7 +84,8 @@ export function createInitialState(
     flowTimer: 0,
     nextEntityId: 1000,
 
-    ammoBoxes: level.ammoBoxes,
+    // Sulit: kotak amunisi lebih sedikit.
+    ammoBoxes: difficulty === 'hard' ? level.ammoBoxes.slice(0, 6) : level.ammoBoxes,
     ammoBoxesCollected: 0,
     keyItem: level.keyItem,
     exitDoor: level.exitDoor,
@@ -183,6 +186,11 @@ export function stepSimulation(state: SimState, input: InputState, dt: number): 
     state.reloadTimer = 0;
   }
   updateReload(state, dt);
+  for (const pool of state.acidPools) {
+    pool.ttl -= dt;
+    if (Math.hypot(pool.x - state.playerX, pool.z - state.playerZ) < 1.3) hurtPlayer(state, 5, pool.x, pool.z);
+  }
+  state.acidPools = state.acidPools.filter((p) => p.ttl > 0);
   if (input.shoot && state.switchTimer === 0) {
     if (state.weapon === 'knife') tryMelee(state);
     else shotFired = tryFire(state);

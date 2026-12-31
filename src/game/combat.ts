@@ -76,7 +76,9 @@ export function findShotTarget(
   for (const zombie of state.zombies) {
     if (!zombie.alive) continue;
     const headT = raySphere(ox, oy, oz, dx, dy, dz, zombie.x, zombie.headY, zombie.z, zombie.headRadius);
-    const bodyT = raySphere(ox, oy, oz, dx, dy, dz, zombie.x, zombie.bodyY, zombie.z, zombie.bodyRadius);
+    let bodyT = raySphere(ox, oy, oz, dx, dy, dz, zombie.x, zombie.bodyY, zombie.z, zombie.bodyRadius);
+    // Walker punya area kaki tersendiri.
+    if (bodyT === null && zombie.type === 'walker') bodyT = raySphere(ox, oy, oz, dx, dy, dz, zombie.x, 0.4, zombie.z, 0.34);
 
     let t: number | null = null;
     let head = false;
@@ -100,10 +102,31 @@ export function findShotTarget(
   return best;
 }
 
+const LETHAL = 9999;
+
+/** Tentukan anggota tubuh walker yang kena dari titik tumbukan. */
+function maimWalker(z: Zombie, x: number, y: number, pz: number): void {
+  // Sisi kiri/kanan menurut arah hadap zombie (+ = kiri zombie).
+  const side = (x - z.x) * Math.cos(z.yaw) - (pz - z.z) * Math.sin(z.yaw);
+  if (y < 0.75) {
+    if (side >= 0) z.lostLegL = true;
+    else z.lostLegR = true;
+  } else if (y < 1.45 && Math.abs(side) > 0.2) {
+    if (side >= 0) z.lostArmL = true;
+    else z.lostArmR = true;
+  }
+}
+
 export function applyZombieDamage(state: SimState, zombie: Zombie, damage: number, headshot: boolean): void {
   if (!zombie.alive) return;
 
-  zombie.hp -= damage;
+  if (zombie.type === 'walker' && damage < LETHAL) zombie.stagger = 0.35;
+  else zombie.hp -= damage;
+  // Crawler yang menempel jatuh bila tertembak.
+  zombie.climb = 0;
+  zombie.leap = 0;
+  zombie.bodyY = zombie.type === 'crawler' ? 0.38 : zombie.bodyY;
+  zombie.headY = zombie.type === 'crawler' ? 0.8 : zombie.headY;
   zombie.hitFlash = 0.16;
   zombie.alert = true;
   zombie.memory = undefined; // perbarui posisi pemain di ingatan
@@ -121,7 +144,8 @@ export function applyZombieDamage(state: SimState, zombie: Zombie, damage: numbe
   state.zombiesKilled += 1;
   state.soundEvents.push('zombieDeath', 'kill');
 
-  if (state.rng() < AMMO_DROP_CHANCE) {
+  // Sulit: peluang drop lebih kecil.
+  if (state.rng() < (state.damageMul > 1 ? 0.3 : AMMO_DROP_CHANCE)) {
     const amount = state.rng() < 0.5 ? 1 : 2;
     state.ammoDrops.push({
       id: state.nextEntityId++,
@@ -166,7 +190,7 @@ export function tryFire(state: SimState): boolean {
   const rightX = Math.cos(state.playerYaw);
   const rightZ = -Math.sin(state.playerYaw);
   // Damage per zombie dijumlahkan dulu agar suara kena hanya sekali.
-  const hits = new Map<Zombie, { damage: number; head: boolean }>();
+  const hits = new Map<Zombie, { damage: number; heads: number }>();
 
   for (let i = 0; i < PELLET_COUNT; i++) {
     const x = aim.x + (state.rng() - 0.5) * 2 * PELLET_SPREAD;
@@ -181,9 +205,10 @@ export function tryFire(state: SimState): boolean {
     const end = target ? target.t : wallDistance;
 
     if (target) {
-      const hit = hits.get(target.zombie) ?? { damage: 0, head: false };
+      const hit = hits.get(target.zombie) ?? { damage: 0, heads: 0 };
       hit.damage += target.head ? BULLET_HEAD_DAMAGE : BULLET_BODY_DAMAGE;
-      hit.head ||= target.head;
+      if (target.head) hit.heads += 1;
+      else if (target.zombie.type === 'walker') maimWalker(target.zombie, state.playerX + dir.x * end, EYE_HEIGHT + dir.y * end, state.playerZ + dir.z * end);
       hits.set(target.zombie, hit);
       spawnImpact(state, state.playerX + dir.x * end, EYE_HEIGHT + dir.y * end, state.playerZ + dir.z * end, -dir.x, -dir.y, -dir.z, 'blood', 0.26);
     } else if (wall) {
@@ -202,7 +227,11 @@ export function tryFire(state: SimState): boolean {
     });
   }
 
-  for (const [zombie, hit] of hits) applyZombieDamage(state, zombie, hit.damage, hit.head);
+  for (const [zombie, hit] of hits) {
+    // Walker hanya mati bila minimal 2 pelet mengenai kepala.
+    const lethal = zombie.type === 'walker' && hit.heads >= 2;
+    applyZombieDamage(state, zombie, lethal ? LETHAL : hit.damage, hit.heads > 0);
+  }
   if (state.tracers.length > MAX_ACTIVE_TRACERS) {
     state.tracers.splice(0, state.tracers.length - MAX_ACTIVE_TRACERS);
   }
@@ -236,7 +265,9 @@ export function tryMelee(state: SimState): void {
   if (!best) return;
 
   spawnImpact(state, best.x, best.bodyY + 0.1, best.z, -viewX, 0, -viewZ, 'blood', 0.26);
-  applyZombieDamage(state, best, MELEE_DAMAGE, false);
+  // Tusukan dari belakang mematikan walker.
+  const back = best.type === 'walker' && Math.sin(best.yaw) * viewX + Math.cos(best.yaw) * viewZ > 0.3;
+  applyZombieDamage(state, best, back ? LETHAL : MELEE_DAMAGE, false);
 }
 
 export function hurtPlayer(state: SimState, damage: number, sourceX: number, sourceZ: number): void {

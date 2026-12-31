@@ -25,7 +25,8 @@ Panduan untuk AI agent / developer di repo **Jawa Jombie** (Gua Belanda Bojong K
 - Pemain: HP 100, radius 0.4, kecepatan 4.6, i-frame 0.6 dtk.
 - Shotgun: isi 2, reload 1.2 dtk, jeda tembak 0.55 dtk, 6 pelet (badan 5, kepala 9), cadangan maks 40.
 - Pisau: damage 10, jangkauan 1.9 m, ±60°, cooldown 0.6 dtk.
-- Amunisi awal (termasuk isi laras) / zombie / pengali damage: Mudah 16 / 3 / 0.6, Normal 10 / 5 / 1, Sulit 8 / 7 / 1.4.
+- Amunisi awal (termasuk isi laras) / zombie / pengali damage: Mudah 16 / 3 / 0.6, Normal 10 / 8 / 1, Sulit 8 / 12 / 1.4. Sulit: 6 kotak amunisi, peluang drop 30%.
+- Walker mati hanya oleh 2+ pelet di kepala atau tusukan dari belakang. Brute membengkak lalu meledak (asam); crawler merayap di atap lalu menerkam; spitter punya ancang-ancang 0.6 dtk; runner zigzag acak.
 - AI: lihat ≤9 m (14 m saat sadar), dengar tembakan ≤15 m lewat jalur lorong, mencari ±8 dtk lalu menyerah.
 
 ## Belum dikerjakan / masalah diketahui
