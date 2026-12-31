@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildCave } from './cave';
+import { buildGraffiti, disposeGraffiti } from './graffiti';
 import { BlastFx } from './blast';
 import { addBruteBelly, decorateZombie } from './horror';
 import { buildProps } from './props';
@@ -705,7 +706,31 @@ export class GameRenderer {
     }
   }
 
+  private graffitiNames: string[] = [];
+  private graffitiGroup: THREE.Group | null = null;
+  private graffitiMaze: Maze | null = null;
+  private graffitiDoor: { x: number; z: number } | null = null;
+
+  /** Ganti nama-nama yang ditulis sebagai graffiti di dinding gua. */
+  public setGraffitiNames(names: readonly string[], force = false): void {
+    const next = [...names];
+    if (!force && next.length === this.graffitiNames.length && next.every((name, i) => name === this.graffitiNames[i])) {
+      return;
+    }
+    this.graffitiNames = next;
+    if (!this.graffitiMaze || !this.graffitiDoor) return;
+    if (this.graffitiGroup) {
+      disposeGraffiti(this.graffitiGroup);
+      this.graffitiGroup = null;
+    }
+    if (this.graffitiNames.length === 0) return;
+    this.graffitiGroup = buildGraffiti(this.graffitiMaze, this.graffitiDoor, this.graffitiNames);
+    this.scene.add(this.graffitiGroup);
+  }
+
   private buildDungeon(maze: Maze, door: { x: number; z: number }): void {
+    this.graffitiMaze = maze;
+    this.graffitiDoor = door;
     const caveMeshes = buildCave(this.scene, maze, door);
     buildProps(this.scene, maze);
 
@@ -718,6 +743,10 @@ export class GameRenderer {
 
     this.buildDecals(maze);
     this.buildMist(maze);
+    if (this.graffitiNames.length > 0) {
+      this.graffitiGroup = buildGraffiti(maze, door, this.graffitiNames);
+      this.scene.add(this.graffitiGroup);
+    }
   }
 
   /** Kabut rendah yang bergulir pelan di sebagian sel lorong. */

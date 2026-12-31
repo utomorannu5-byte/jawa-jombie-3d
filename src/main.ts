@@ -5,6 +5,7 @@ import { GameRenderer } from './game/renderer';
 import { applyLook, createInitialState, FIXED_DT, stepSimulation } from './game/simulation';
 import { loadSettings, saveSettings } from './settings';
 import { createHud } from './ui/hud';
+import { leaderboard } from './ui/leaderboard';
 
 const container = document.getElementById('app');
 const hud = document.getElementById('hud');
@@ -16,8 +17,12 @@ const app = container;
 const settings = loadSettings();
 const newState = () => createInitialState(undefined, settings.difficulty);
 let state = newState();
+void leaderboard.init();
 let gameRenderer = new GameRenderer(app, state, settings.quality);
 gameRenderer.reduceEffects = settings.reduceEffects;
+gameRenderer.setGraffitiNames(leaderboard.getNames());
+leaderboard.subscribe(() => gameRenderer.setGraffitiNames(leaderboard.getNames()));
+void document.fonts?.ready.then(() => gameRenderer.setGraffitiNames(leaderboard.getNames(), true));
 const input = new GameInput(app);
 const touch = isTouchDevice() ? createTouchControls(input) : null;
 const audio = new GameAudio();
@@ -31,6 +36,7 @@ function newGame(): void {
   state = newState();
   gameRenderer = new GameRenderer(app, state, settings.quality);
   gameRenderer.reduceEffects = settings.reduceEffects;
+  gameRenderer.setGraffitiNames(leaderboard.getNames());
   accumulator = 0;
   pendingShoot = pendingInteract = pendingMelee = pendingReload = pendingToggleMap = false;
   hudController.reset();
@@ -39,10 +45,12 @@ function newGame(): void {
 const hudController = createHud(hud, {
   onStart: () => {
     audio.resume();
+    void leaderboard.recordStart(settings.difficulty);
     input.requestPointerLock();
   },
   onRestart: () => {
     newGame();
+    void leaderboard.recordStart(settings.difficulty);
     audio.resume();
     input.requestPointerLock();
   },

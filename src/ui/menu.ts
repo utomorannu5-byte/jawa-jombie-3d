@@ -46,6 +46,7 @@ export function installMenu(root: HTMLElement): () => void {
   };
   button('Pengaturan', () => tab('settings'));
   button('Cara Bermain', () => tab('help'));
+  button('Papan Skor', () => tab('leaderboard'));
   const title = make('div', 'screen', '<h1>JAWA JOMBIE</h1><p>Gua Belanda Bojong Kenyot</p><p>by uTomoGimbot</p><p class="press">Klik untuk memulai</p>');
   button('Menu Utama', () => title.classList.remove('gone'));
   cta.after(difficulty, nav);

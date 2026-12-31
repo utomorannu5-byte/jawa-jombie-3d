@@ -12,6 +12,7 @@ Game FPS horor di browser (PC dan HP): cari kunci, temukan pintu keluar, dan ber
 - Suara 3D, gema, musik ketegangan, dan opsi kurangi guncangan/kilatan (mode tenang).
 - Layar pembuka, menu, HUD ala FPS, minimap (setelah menemukan Peta Tua).
 - Kesulitan Mudah/Normal/Sulit, kualitas grafis, rekor waktu.
+- Nama pemain, papan skor global (Firebase, fallback lokal di browser), dan graffiti nama pemain di dinding gua. Petunjuk setup ada di [FIREBASE.md](FIREBASE.md).
 
 ## Kontrol PC
 

@@ -6,6 +6,20 @@ const AMP = 0.18; // tonjolan maksimum, di bawah radius pemain (0.4)
 const wave = (x: number, y: number, z: number): number =>
   (Math.sin(x * 2.1 + y * 1.3) + Math.sin(z * 2.7 - y * 2.2) + Math.sin((x + z) * 4.3 + y * 3.1) * 0.6) / 2.6;
 
+/** Titik permukaan dinding gua setelah digeser gelombang, dipakai juga oleh graffiti. */
+export function caveWallPoint(
+  x: number,
+  y: number,
+  z: number,
+  door: { x: number; z: number },
+): { x: number; z: number } {
+  const fade = THREE.MathUtils.smoothstep(Math.hypot(x - door.x, z - door.z), 0.9, 2);
+  return {
+    x: x + wave(x, y, z) * AMP * fade,
+    z: z + wave(z + 5, y, x + 9) * AMP * fade,
+  };
+}
+
 function rockTexture(base: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
@@ -56,8 +70,8 @@ export function buildCave(scene: THREE.Scene, maze: Maze, door: { x: number; z: 
             const z = c.z + (dz * ts) / 2 - dx * s;
             const y = (j / N) * h;
             // Geseran hanya bergantung posisi dunia, jadi sambungan tidak retak.
-            const fade = THREE.MathUtils.smoothstep(Math.hypot(x - door.x, z - door.z), 0.9, 2);
-            position.push(x + wave(x, y, z) * AMP * fade, y, z + wave(z + 5, y, x + 9) * AMP * fade);
+            const point = caveWallPoint(x, y, z, door);
+            position.push(point.x, y, point.z);
             uv.push((x + z) / 3, y / 3);
           }
         }

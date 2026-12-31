@@ -1,8 +1,10 @@
 import type { Difficulty } from '../game/config';
 import type { GraphicsQuality, Settings } from '../settings';
+import { computeScore } from '../game/score';
 import type { SimState } from '../game/types';
 import { installMenu } from './menu';
 import { createMinimap } from './minimap';
+import { isValidUsername, leaderboard, normalizeUsername } from './leaderboard';
 
 export interface HudCallbacks {
   onStart: () => void;
@@ -60,8 +62,18 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
       <div class="overlay-card">
         <h1 data-role="ov-title">Jawa Jombie 3D</h1>
         <p class="overlay-sub" data-role="ov-sub">Kamu terperangkap di labirin bawah tanah. Cari kunci, lalu buka pintu keluar.</p>
+        <label class="name-field">Nama pemain
+          <input data-role="username" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" />
+        </label>
+        <p class="name-hint">Isi nama dulu sebelum mulai — nama tampil di papan skor dan dinding gua.</p>
+        <p class="name-warn" data-role="name-warn" hidden>Isi username dulu sebelum main (minimal 2 karakter).</p>
+        <div class="top5" data-role="top5">
+          <div class="top5-title">5 Peringkat Teratas</div>
+          <div class="top5-rows" data-role="top5-rows"></div>
+        </div>
         <p class="overlay-cta" data-role="cta">Klik di mana saja untuk mulai</p>
         <div class="result" data-role="result" hidden>
+          <div class="result-row"><span>Skor</span><strong data-role="res-score">0</strong></div>
           <div class="result-row"><span>Waktu</span><strong data-role="res-time">00:00</strong></div>
           <div class="result-row"><span>Zombie dibunuh</span><strong data-role="res-kills">0</strong></div>
           <div class="result-row"><span>Amunisi sisa</span><strong data-role="res-ammo">0</strong></div>
@@ -93,6 +105,11 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
           <span><kbd>M</kbd> Perbesar peta</span>
           <span><kbd>Esc</kbd> Lepas mouse</span>
         </div>
+        <div class="leaderboard" data-role="leaderboard">
+          <div class="lb-head"><span>#</span><span>Pemain</span><span>Skor</span><span>Waktu</span><span>Mode</span></div>
+          <div class="lb-rows" data-role="lb-rows"></div>
+          <div class="lb-status" data-role="lb-status"></div>
+        </div>
       </div>
     </div>
   `;
@@ -112,6 +129,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const cta = q('cta');
   const controls = q('controls');
   const result = q('result');
+  const resScore = q('res-score');
   const resTime = q('res-time');
   const resKills = q('res-kills');
   const resAmmo = q('res-ammo');
@@ -139,6 +157,116 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const sensitivity = q<HTMLInputElement>('set-sensitivity');
   const reduce = q<HTMLInputElement>('set-reduce');
   const bestEl = q('best');
+  const usernameInput = q<HTMLInputElement>('username');
+  const nameWarn = q('name-warn');
+  const top5Rows = q('top5-rows');
+  const lbRows = q('lb-rows');
+  const lbStatus = q('lb-status');
+  let showNameWarning = false;
+
+  const syncNameWarning = (): void => {
+    const valid = isValidUsername(usernameInput.value);
+    if (valid) {
+      showNameWarning = false;
+      nameWarn.hidden = true;
+      usernameInput.classList.remove('invalid');
+      return;
+    }
+    nameWarn.hidden = !showNameWarning;
+    usernameInput.classList.toggle('invalid', showNameWarning);
+  };
+
+  const requireName = (): boolean => {
+    if (isValidUsername(usernameInput.value)) return true;
+    showNameWarning = true;
+    syncNameWarning();
+    usernameInput.focus();
+    return false;
+  };
+
+  usernameInput.value = leaderboard.getPlayerName();
+  usernameInput.addEventListener('input', () => {
+    leaderboard.setPlayerName(usernameInput.value);
+    syncNameWarning();
+  });
+  usernameInput.addEventListener('blur', () => {
+    const normalized = normalizeUsername(usernameInput.value);
+    if (normalized !== usernameInput.value) usernameInput.value = normalized;
+    leaderboard.setPlayerName(normalized);
+    syncNameWarning();
+  });
+  usernameInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      usernameInput.blur();
+    }
+  });
+
+  const difficultyLabel: Record<Difficulty, string> = { easy: 'Mudah', normal: 'Normal', hard: 'Sulit' };
+  const renderTop5 = (): void => {
+    top5Rows.replaceChildren();
+    const entries = leaderboard.getEntries().slice(0, 5);
+    if (entries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'top5-empty';
+      empty.textContent = 'Belum ada skor.';
+      top5Rows.append(empty);
+      return;
+    }
+    entries.forEach((entry, index) => {
+      const row = document.createElement('div');
+      row.className = 'top5-row';
+      const rank = document.createElement('span');
+      rank.textContent = String(index + 1);
+      const name = document.createElement('span');
+      name.className = 'top5-name';
+      name.textContent = entry.username;
+      const score = document.createElement('span');
+      score.textContent = entry.score.toLocaleString('id-ID');
+      row.append(rank, name, score);
+      top5Rows.append(row);
+    });
+  };
+
+  const renderLeaderboard = (): void => {
+    renderTop5();
+    lbRows.replaceChildren();
+    const entries = leaderboard.getEntries().slice(0, 20);
+    if (entries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'lb-empty';
+      empty.textContent = 'Belum ada pemain. Jadilah yang pertama!';
+      lbRows.append(empty);
+    } else {
+      entries.forEach((entry, index) => {
+        const row = document.createElement('div');
+        row.className = 'lb-row';
+        const rank = document.createElement('span');
+        rank.textContent = String(index + 1);
+        const name = document.createElement('span');
+        name.className = 'lb-name';
+        name.textContent = entry.username;
+        name.title = `${entry.username} · ${entry.won ? 'Menang' : 'Gugur'}`;
+        const score = document.createElement('span');
+        score.textContent = entry.score.toLocaleString('id-ID');
+        const time = document.createElement('span');
+        time.textContent = formatTime(entry.time);
+        const mode = document.createElement('span');
+        mode.textContent = difficultyLabel[entry.difficulty];
+        row.append(rank, name, score, time, mode);
+        lbRows.append(row);
+      });
+    }
+    if (leaderboard.error) lbStatus.textContent = leaderboard.error;
+    else if (leaderboard.backend === 'firebase') lbStatus.textContent = 'Papan skor global aktif.';
+    else lbStatus.textContent = 'Mode lokal — sambungkan Firebase untuk papan skor global.';
+  };
+  const unsubscribeLeaderboard = leaderboard.subscribe(() => {
+    renderLeaderboard();
+    if (document.activeElement !== usernameInput) usernameInput.value = leaderboard.getPlayerName();
+    syncNameWarning();
+  });
+  renderLeaderboard();
   difficulty.value = settings.difficulty;
   quality.value = settings.quality;
   volume.value = String(settings.volume);
@@ -154,11 +282,13 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   sensitivity.addEventListener('input', () => callbacks.onSettings({ sensitivity: Number(sensitivity.value) }));
   reduce.addEventListener('change', () => callbacks.onSettings({ reduceEffects: reduce.checked }));
   q('new-game').addEventListener('click', () => {
+    if (!requireName()) return;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     callbacks.onRestart();
   });
 
   let started = false;
+  let submitted = false;
   let currentStatus: SimState['status'] = 'playing';
 
   let endedAt = 0;
@@ -167,14 +297,17 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
     // Hanya tombol Mulai/Lanjutkan yang boleh memulai permainan.
     if (!(event.target as HTMLElement).closest('[data-role=cta]')) return;
     if (currentStatus === 'playing') {
+      if (!requireName()) return;
       callbacks.onStart();
     } else if (performance.now() - endedAt >= RESTART_DELAY_MS) {
+      if (!requireName()) return;
       callbacks.onRestart();
     }
   };
   overlay.addEventListener('click', onOverlayClick);
 
   const fillResult = (state: SimState): void => {
+    setText(resScore, computeScore(state).toLocaleString('id-ID'));
     setText(resTime, formatTime(state.elapsed));
     setText(resKills, `${state.zombiesKilled} / ${state.zombieCount}`);
     setText(resAmmo, `${state.ammo + state.clip} peluru`);
@@ -188,7 +321,13 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
       minimap.update(state);
 
       if (locked) started = true;
-      if (currentStatus === 'playing' && state.status !== 'playing') endedAt = performance.now();
+      if (currentStatus === 'playing' && state.status !== 'playing') {
+        endedAt = performance.now();
+        if (!submitted) {
+          submitted = true;
+          void leaderboard.submitRun(state, settings.difficulty);
+        }
+      }
       currentStatus = state.status;
 
       const playing = state.status === 'playing';
@@ -296,9 +435,11 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
     },
     reset() {
       started = false;
+      submitted = false;
       currentStatus = 'playing';
     },
     dispose() {
+      unsubscribeLeaderboard();
       overlay.removeEventListener('click', onOverlayClick);
       disposeMenu();
       minimap.dispose();

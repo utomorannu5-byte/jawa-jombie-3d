@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /players/{uid} {
+      function validPlayer() {
+        let data = request.resource.data;
+        return data.username is string
+          && data.username.size() >= 2
+          && data.username.size() <= 16
+          && data.username.matches('^[A-Za-z0-9 _*-]+$')
+          && data.bestScore is int
+          && data.bestScore >= 0
+          && data.bestScore <= 100000
+          && data.bestTime is number
+          && data.bestTime >= 0
+          && data.difficulty in ['easy', 'normal', 'hard']
+          && data.won is bool
+          && data.runs is int
+          && data.runs >= 0
+          && data.runs <= 100000
+          && data.updatedAt is int;
+      }
+
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && validPlayer();
+      allow update: if request.auth != null
+        && request.auth.uid == uid
+        && validPlayer()
+        && request.resource.data.bestScore >= resource.data.bestScore
+        && request.resource.data.runs >= resource.data.runs;
+      allow delete: if false;
+    }
+  }
+}

@@ -70,6 +70,10 @@ export class GameInput {
   }
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+      return;
+    }
     if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
     if (event.repeat) return;
     this.pressed.add(event.code);
