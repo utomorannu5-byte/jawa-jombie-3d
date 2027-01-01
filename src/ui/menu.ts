@@ -3,8 +3,13 @@ import '@fontsource/special-elite';
 import '@fontsource/oswald';
 import './theme.css';
 
+export interface MenuController {
+  tab(name: string): void;
+  dispose(): void;
+}
+
 /** Layar pembuka, menu utama bertab, dan tata letak HUD bergaya FPS. */
-export function installMenu(root: HTMLElement): () => void {
+export function installMenu(root: HTMLElement): MenuController {
   const $ = (s: string): HTMLElement => root.querySelector<HTMLElement>(s)!;
   const make = (tag: string, cls: string, html: string): HTMLElement => {
     const el = document.createElement(tag);
@@ -33,23 +38,36 @@ export function installMenu(root: HTMLElement): () => void {
   const cta = $('[data-role=cta]');
   cta.tabIndex = 0;
   cta.setAttribute('role', 'button');
-  const difficulty = $('[data-role=set-difficulty]').parentElement!;
   const nav = make('div', 'nav', '');
-  const button = (label: string, action: () => void): void => {
+  const back = make('button', 'menu-back', '← Kembali');
+  back.setAttribute('type', 'button');
+  const tabs: HTMLElement[] = [];
+  const tab = (name: string): void => {
+    const next = card.dataset.tab === name ? '' : name;
+    if (next) card.dataset.tab = next;
+    else card.removeAttribute('data-tab');
+    for (const b of tabs) {
+      const active = b.dataset.tab === next;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  };
+  const button = (label: string, name: string): void => {
     const b = make('button', 'menu-btn', label);
     b.setAttribute('type', 'button');
-    b.addEventListener('click', action);
+    b.dataset.tab = name;
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => tab(name));
+    tabs.push(b);
     nav.append(b);
   };
-  const tab = (name: string): void => {
-    card.dataset.tab = card.dataset.tab === name ? '' : name;
-  };
-  button('Pengaturan', () => tab('settings'));
-  button('Cara Bermain', () => tab('help'));
-  button('Papan Skor', () => tab('leaderboard'));
+  button('Pengaturan', 'settings');
+  button('Cara Bermain', 'help');
+  button('Papan Skor', 'leaderboard');
+  back.addEventListener('click', () => tab(''));
+  cta.addEventListener('click', () => tab(''));
+  cta.after(nav, back);
   const title = make('div', 'screen', '<h1>JAWA JOMBIE</h1><p>Gua Belanda Bojong Kenyot</p><p>by uTomoGimbot</p><p class="press">Klik untuk memulai</p>');
-  button('Menu Utama', () => title.classList.remove('gone'));
-  cta.after(difficulty, nav);
 
   const splash = make('div', 'screen', '<p>uTomoGimbot</p><p>mempersembahkan</p>');
   root.append(title, splash);
@@ -66,10 +84,18 @@ export function installMenu(root: HTMLElement): () => void {
   cta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') cta.click();
   });
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && card.dataset.tab) tab('');
+  };
+  window.addEventListener('keydown', onKey);
 
-  return () => {
-    window.clearTimeout(timer);
-    observer.disconnect();
-    root.removeEventListener('click', guard, true);
+  return {
+    tab,
+    dispose: () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+      root.removeEventListener('click', guard, true);
+      window.removeEventListener('keydown', onKey);
+    },
   };
 }

@@ -8,7 +8,6 @@ import { isValidUsername, leaderboard, normalizeUsername } from './leaderboard';
 
 export interface HudCallbacks {
   onStart: () => void;
-  onRestart: () => void;
   onSettings: (patch: Partial<Settings>) => void;
 }
 
@@ -62,16 +61,19 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
       <div class="overlay-card">
         <h1 data-role="ov-title">Jawa Jombie 3D</h1>
         <p class="overlay-sub" data-role="ov-sub">Kamu terperangkap di labirin bawah tanah. Cari kunci, lalu buka pintu keluar.</p>
-        <label class="name-field">Nama pemain
-          <input data-role="username" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" />
-        </label>
-        <p class="name-hint">Isi nama dulu sebelum mulai — nama tampil di papan skor dan dinding gua.</p>
-        <p class="name-warn" data-role="name-warn" hidden>Isi username dulu sebelum main (minimal 2 karakter).</p>
-        <div class="top5" data-role="top5">
-          <div class="top5-title">5 Peringkat Teratas</div>
-          <div class="top5-rows" data-role="top5-rows"></div>
+        <div class="menu-main">
+          <label class="name-field">
+            <span>Nama pemain</span>
+            <input data-role="username" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" />
+          </label>
+          <p class="name-hint">Isi nama dulu sebelum mulai — nama tampil di papan skor dan dinding gua.</p>
+          <p class="name-warn" data-role="name-warn" hidden>Isi username dulu sebelum main (minimal 2 karakter).</p>
+          <div class="top5" data-role="top5">
+            <div class="top5-title">5 Peringkat Teratas</div>
+            <div class="top5-rows" data-role="top5-rows"></div>
+          </div>
         </div>
-        <p class="overlay-cta" data-role="cta">Klik di mana saja untuk mulai</p>
+        <p class="overlay-cta" data-role="cta">Mulai</p>
         <div class="result" data-role="result" hidden>
           <div class="result-row"><span>Skor</span><strong data-role="res-score">0</strong></div>
           <div class="result-row"><span>Waktu</span><strong data-role="res-time">00:00</strong></div>
@@ -80,32 +82,72 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
           <div class="result-row"><span>Kotak amunisi</span><strong data-role="res-boxes">0 / 0</strong></div>
           <div class="result-row"><span>Tembakan</span><strong data-role="res-shots">0</strong></div>
         </div>
-        <div class="result-row"><span>Rekor tercepat</span><strong data-role="best">-</strong></div>
-        <div class="settings" data-role="settings">
-          <label>Kesulitan (ganti = mulai baru)
-            <select data-role="set-difficulty"><option value="easy">Mudah</option><option value="normal">Normal</option><option value="hard">Sulit</option></select>
-          </label>
-          <label>Kualitas grafis
-            <select data-role="set-quality"><option value="high">Tinggi</option><option value="medium">Sedang</option><option value="low">Rendah</option></select>
-          </label>
+        <div class="result-row best-row"><span>Rekor tercepat</span><strong data-role="best">-</strong></div>
+        <div class="level-picker panel" data-role="level-picker">
+          <h2 class="panel-title">Pilih Tingkat Kesulitan</h2>
+          <p class="panel-note">Pilih level untuk memulai permainan baru.</p>
+          <div class="level-options">
+            <button type="button" class="level-option" data-level="easy"><strong>Mudah</strong><span>3 zombie · serangan ringan · amunisi awal 16</span></button>
+            <button type="button" class="level-option" data-level="normal"><strong>Normal</strong><span>8 zombie · serangan normal · amunisi awal 10</span></button>
+            <button type="button" class="level-option" data-level="hard"><strong>Sulit</strong><span>12 zombie · serangan berat · amunisi awal 8</span></button>
+          </div>
+        </div>
+        <div class="settings panel" data-role="settings">
+          <h2 class="panel-title">Pengaturan</h2>
+          <p class="panel-note">Level dipilih saat menekan Mulai.</p>
+          <div class="quality-field">
+            <span class="field-label">Kualitas grafis</span>
+            <div class="quality-options">
+              <button type="button" class="quality-option" data-quality="low" aria-pressed="false"><strong>Rendah</strong><span>Paling ringan, tanpa bayangan &amp; bloom</span></button>
+              <button type="button" class="quality-option" data-quality="medium" aria-pressed="false"><strong>Sedang</strong><span>Normal map, bloom, bayangan senter</span></button>
+              <button type="button" class="quality-option" data-quality="high" aria-pressed="false"><strong>Tinggi</strong><span>Roughness map, bayangan lebih tajam, partikel lebih banyak</span></button>
+            </div>
+          </div>
           <label>Volume <input type="range" min="0" max="1" step="0.05" data-role="set-volume"></label>
           <label>Bisukan suara <input type="checkbox" data-role="set-muted"></label>
           <label>Sensitivitas mouse <input type="range" min="0.3" max="2.5" step="0.1" data-role="set-sensitivity"></label>
           <label>Kurangi guncangan &amp; kilatan <input type="checkbox" data-role="set-reduce"></label>
-          <button type="button" data-role="new-game">Mulai baru</button>
+          <button type="button" data-role="new-game">Mulai Baru</button>
         </div>
-        <div class="controls" data-role="controls">
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Gerak</span>
-          <span><kbd>Mouse</kbd> Lihat</span>
-          <span><kbd>Klik kiri</kbd> Tembak</span>
-          <span><kbd>R</kbd> Reload</span>
-          <span><kbd>1</kbd><kbd>2</kbd> Ganti senjata</span>
-          <span><kbd>F</kbd> Pisau</span>
-          <span><kbd>E</kbd> Buka pintu</span>
-          <span><kbd>M</kbd> Perbesar peta</span>
-          <span><kbd>Esc</kbd> Lepas mouse</span>
+        <div class="controls panel" data-role="controls">
+          <h2 class="panel-title">Cara Bermain</h2>
+          <p class="help-goal"><strong>Tujuan:</strong> keluar dari dungeon. Telusuri labirin, cari <b>kunci</b>, lalu buka <b>pintu keluar</b> sebelum nyawamu habis diserang zombie.</p>
+          <ul class="help-notes">
+            <li>Ambil <b>peta</b> yang berserakan untuk melihat rute, kunci, dan pintu keluar.</li>
+            <li><b>Kotak amunisi</b> menambah peluru. Shotgun kuat dari dekat; pisau hemat peluru tetapi jangkauannya pendek.</li>
+            <li>Tekan <b>E / Buka</b> untuk mengambil item atau membuka pintu keluar saat sudah membawa kunci.</li>
+          </ul>
+          <div class="help-device help-pc">
+            <h3>Kontrol di PC / Laptop</h3>
+            <div class="controls-pc">
+              <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Gerak</span>
+              <span><kbd>Mouse</kbd> Lihat sekeliling</span>
+              <span><kbd>Klik kiri</kbd> Tembak shotgun</span>
+              <span><kbd>R</kbd> Isi ulang peluru</span>
+              <span><kbd>1</kbd><kbd>2</kbd> Pilih shotgun / pisau</span>
+              <span><kbd>F</kbd> Tebas dengan pisau</span>
+              <span><kbd>E</kbd> Ambil item / buka pintu</span>
+              <span><kbd>M</kbd> Perbesar peta</span>
+              <span><kbd>Esc</kbd> Lepas mouse / jeda</span>
+            </div>
+          </div>
+          <div class="help-device help-touch">
+            <h3>Kontrol di HP (Layar Sentuh)</h3>
+            <div class="controls-touch">
+              <span><kbd>Joystick kiri</kbd> Gerak</span>
+              <span><kbd>Geser kanan</kbd> Lihat sekeliling</span>
+              <span><kbd>TEMBAK</kbd> Tembak (geser untuk membidik)</span>
+              <span><kbd>RELOAD</kbd> Isi ulang peluru</span>
+              <span><kbd>PISAU</kbd> Tebas dengan pisau</span>
+              <span><kbd>GANTI</kbd> Ganti shotgun / pisau</span>
+              <span><kbd>BUKA</kbd> Ambil item / buka pintu</span>
+              <span><kbd>PETA</kbd> Perbesar peta</span>
+              <span><kbd>II</kbd> Jeda / lepas kendali</span>
+            </div>
+          </div>
         </div>
-        <div class="leaderboard" data-role="leaderboard">
+        <div class="leaderboard panel" data-role="leaderboard">
+          <h2 class="panel-title">Papan Skor</h2>
           <div class="lb-head"><span>#</span><span>Pemain</span><span>Skor</span><span>Waktu</span><span>Mode</span></div>
           <div class="lb-rows" data-role="lb-rows"></div>
           <div class="lb-status" data-role="lb-status"></div>
@@ -115,7 +157,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   `;
 
   const minimap = createMinimap(root);
-  const disposeMenu = installMenu(root);
+  const menu = installMenu(root);
 
   const q = <T extends HTMLElement>(role: string): T => {
     const el = root.querySelector<T>(`[data-role="${role}"]`);
@@ -127,7 +169,6 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const title = q('ov-title');
   const sub = q('ov-sub');
   const cta = q('cta');
-  const controls = q('controls');
   const result = q('result');
   const resScore = q('res-score');
   const resTime = q('res-time');
@@ -150,8 +191,6 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const damageEl = q('damage');
   const weaponEl = q('weapon');
 
-  const difficulty = q<HTMLSelectElement>('set-difficulty');
-  const quality = q<HTMLSelectElement>('set-quality');
   const volume = q<HTMLInputElement>('set-volume');
   const muted = q<HTMLInputElement>('set-muted');
   const sensitivity = q<HTMLInputElement>('set-sensitivity');
@@ -267,25 +306,50 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
     syncNameWarning();
   });
   renderLeaderboard();
-  difficulty.value = settings.difficulty;
-  quality.value = settings.quality;
   volume.value = String(settings.volume);
   muted.checked = settings.muted;
   sensitivity.value = String(settings.sensitivity);
   reduce.checked = settings.reduceEffects;
   // Klik di panel pengaturan tidak boleh memulai permainan.
   q('settings').addEventListener('click', (event) => event.stopPropagation());
-  difficulty.addEventListener('change', () => callbacks.onSettings({ difficulty: difficulty.value as Difficulty }));
-  quality.addEventListener('change', () => callbacks.onSettings({ quality: quality.value as GraphicsQuality }));
+  const qualityOptions = root.querySelectorAll<HTMLElement>('.quality-option');
+  const syncQuality = (): void => {
+    for (const option of qualityOptions) {
+      const active = option.dataset.quality === settings.quality;
+      option.classList.toggle('active', active);
+      option.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  };
+  qualityOptions.forEach((option) => {
+    option.addEventListener('click', () => {
+      callbacks.onSettings({ quality: option.dataset.quality as GraphicsQuality });
+      syncQuality();
+    });
+  });
+  syncQuality();
   volume.addEventListener('input', () => callbacks.onSettings({ volume: Number(volume.value) }));
   muted.addEventListener('change', () => callbacks.onSettings({ muted: muted.checked }));
   sensitivity.addEventListener('input', () => callbacks.onSettings({ sensitivity: Number(sensitivity.value) }));
   reduce.addEventListener('change', () => callbacks.onSettings({ reduceEffects: reduce.checked }));
-  q('new-game').addEventListener('click', () => {
+  const openLevelPicker = (): void => {
     if (!requireName()) return;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    callbacks.onRestart();
+    menu.tab('level');
+  };
+
+  const chooseLevel = (level: Difficulty): void => {
+    if (!requireName()) return;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    menu.tab('');
+    callbacks.onSettings({ difficulty: level });
+    callbacks.onStart();
+  };
+
+  root.querySelectorAll<HTMLElement>('.level-option').forEach((option) => {
+    option.addEventListener('click', () => chooseLevel(option.dataset.level as Difficulty));
   });
+
+  q('new-game').addEventListener('click', () => openLevelPicker());
 
   let started = false;
   let submitted = false;
@@ -296,12 +360,14 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   const onOverlayClick = (event: Event): void => {
     // Hanya tombol Mulai/Lanjutkan yang boleh memulai permainan.
     if (!(event.target as HTMLElement).closest('[data-role=cta]')) return;
-    if (currentStatus === 'playing') {
+    if (currentStatus === 'playing' && started) {
       if (!requireName()) return;
+      menu.tab('');
       callbacks.onStart();
-    } else if (performance.now() - endedAt >= RESTART_DELAY_MS) {
-      if (!requireName()) return;
-      callbacks.onRestart();
+    } else if (currentStatus !== 'playing') {
+      if (performance.now() - endedAt >= RESTART_DELAY_MS) openLevelPicker();
+    } else {
+      openLevelPicker();
     }
   };
   overlay.addEventListener('click', onOverlayClick);
@@ -350,15 +416,13 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
         if (state.status === 'won') {
           setText(title, 'Kamu Berhasil Keluar!');
           setText(sub, 'Pintu akhirnya terbuka. Kamu meninggalkan dungeon dengan selamat.');
-          setText(cta, 'Klik untuk main lagi');
-          controls.hidden = true;
+          setText(cta, 'Main Lagi');
           result.hidden = false;
           fillResult(state);
         } else if (state.status === 'lost') {
           setText(title, 'Kamu Gugur');
           setText(sub, 'Dungeon mengalahkanmu kali ini. Coba lagi!');
-          setText(cta, 'Klik untuk coba lagi');
-          controls.hidden = true;
+          setText(cta, 'Coba Lagi');
           result.hidden = false;
           fillResult(state);
         } else {
@@ -368,7 +432,6 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
             'Gua Belanda Bojong Kenyot. Cari kunci, lalu temukan pintu keluar.',
           );
           setText(cta, started ? 'Lanjutkan' : 'Mulai');
-          controls.hidden = false;
           result.hidden = true;
         }
       }
@@ -441,7 +504,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
     dispose() {
       unsubscribeLeaderboard();
       overlay.removeEventListener('click', onOverlayClick);
-      disposeMenu();
+      menu.dispose();
       minimap.dispose();
       root.innerHTML = '';
       root.classList.remove('locked');

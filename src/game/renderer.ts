@@ -5,7 +5,6 @@ import { BlastFx } from './blast';
 import { addBruteBelly, decorateZombie } from './horror';
 import { buildProps } from './props';
 import { addKnifeArm, animateViewModel, buildShotgun, enableDepth } from './viewmodel';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { createNormalMap, createRoughnessMap } from './surface-maps';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -30,7 +29,7 @@ const MAX_IMPACT_BURST = 72;
 const MAX_MIST_PATCHES = 12;
 const MELEE_ANIM_TIME = 0.26;
 const FOG_COLOR = 0x05080d;
-const TORCH_SHADOW_INTERVAL = 0.05;
+const TORCH_SHADOW_INTERVAL = 0.1;
 
 interface QualityProfile {
   pixelRatio: number;
@@ -39,6 +38,9 @@ interface QualityProfile {
   flashlightShadowSize: number;
   torchShadowCount: number;
   torchShadowSize: number;
+  /** Kehalusan geometri & tekstur: 1 Rendah, 2 Sedang, 4 Tinggi. */
+  detail: number;
+  roughness: boolean;
   embers: number;
   emberRate: number;
   smoke: number;
@@ -56,21 +58,23 @@ interface QualityProfile {
 
 const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   high: {
-    pixelRatio: 2,
-    msaa: 4,
+    pixelRatio: 1.5,
+    msaa: 2,
     shadows: true,
-    flashlightShadowSize: 2048,
-    torchShadowCount: 3,
+    flashlightShadowSize: 1024,
+    torchShadowCount: 1,
     torchShadowSize: 512,
-    embers: 56,
-    emberRate: 2.4,
-    smoke: 32,
-    smokeRate: 1.2,
-    dust: 160,
-    impactDroplets: 5,
+    detail: 4,
+    roughness: true,
+    embers: 44,
+    emberRate: 2,
+    smoke: 24,
+    smokeRate: 1,
+    dust: 110,
+    impactDroplets: 4,
     mist: true,
     bloom: true,
-    bloomStrength: 0.62,
+    bloomStrength: 0.55,
     bloomRadius: 0.5,
     bloomThreshold: 0.82,
     grain: 0.04,
@@ -83,6 +87,8 @@ const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
     flashlightShadowSize: 1024,
     torchShadowCount: 1,
     torchShadowSize: 256,
+    detail: 2,
+    roughness: false,
     embers: 32,
     emberRate: 1.8,
     smoke: 18,
@@ -104,6 +110,8 @@ const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
     flashlightShadowSize: 512,
     torchShadowCount: 0,
     torchShadowSize: 256,
+    detail: 1,
+    roughness: false,
     embers: 14,
     emberRate: 1.2,
     smoke: 0,
@@ -118,6 +126,57 @@ const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
     grain: 0,
     vignette: 0.4,
   },
+};
+
+/** Preset khusus HP: tanpa MSAA, bayangan hanya dari senter. */
+const MOBILE_PROFILES: Record<GraphicsQuality, QualityProfile> = {
+  high: {
+    pixelRatio: 1.5,
+    msaa: 0,
+    shadows: true,
+    flashlightShadowSize: 512,
+    torchShadowCount: 0,
+    torchShadowSize: 256,
+    detail: 2,
+    roughness: false,
+    embers: 32,
+    emberRate: 1.8,
+    smoke: 18,
+    smokeRate: 0.9,
+    dust: 40,
+    impactDroplets: 2,
+    mist: true,
+    bloom: true,
+    bloomStrength: 0.38,
+    bloomRadius: 0.4,
+    bloomThreshold: 0.9,
+    grain: 0.03,
+    vignette: 0.5,
+  },
+  medium: {
+    pixelRatio: 1.25,
+    msaa: 0,
+    shadows: true,
+    flashlightShadowSize: 512,
+    torchShadowCount: 0,
+    torchShadowSize: 256,
+    detail: 2,
+    roughness: false,
+    embers: 24,
+    emberRate: 1.4,
+    smoke: 10,
+    smokeRate: 0.5,
+    dust: 0,
+    impactDroplets: 1,
+    mist: false,
+    bloom: false,
+    bloomStrength: 0,
+    bloomRadius: 0,
+    bloomThreshold: 1,
+    grain: 0,
+    vignette: 0.45,
+  },
+  low: { ...QUALITY_PROFILES.low },
 };
 
 /** Warna HDR (di atas 1.0) agar material hanya bercahaya melewati ambang bloom. */
@@ -359,9 +418,13 @@ export class GameRenderer {
     this.applyEffectToggles();
   }
 
-  constructor(container: HTMLElement, state: SimState, quality: GraphicsQuality = 'low') {
+  private readonly mobile: boolean;
+
+  constructor(container: HTMLElement, state: SimState, quality: GraphicsQuality = 'low', mobile = false) {
+    this.mobile = mobile;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), QUALITY_PROFILES[quality].pixelRatio);
+    const initialProfile = (mobile ? MOBILE_PROFILES : QUALITY_PROFILES)[quality];
+    const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), initialProfile.pixelRatio);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(container.clientWidth, Math.max(container.clientHeight, 1));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -515,7 +578,7 @@ export class GameRenderer {
     // Bangun ulang zombie agar kehalusan geometri ikut kualitas baru.
     for (const visual of this.zombieVisuals?.values() ?? []) this.destroyObject(visual.group);
     this.zombieVisuals?.clear();
-    const profile = QUALITY_PROFILES[quality];
+    const profile = (this.mobile ? MOBILE_PROFILES : QUALITY_PROFILES)[quality];
     this.profile = profile;
 
     const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1), profile.pixelRatio);
@@ -588,24 +651,6 @@ export class GameRenderer {
     const viewPass = new RenderPass(this.viewScene, this.viewCamera);
     viewPass.clear = false;
     viewPass.clearDepth = true;
-    if (samples >= 4) {
-      // Ambient occlusion khusus kualitas Tinggi, sebelum senjata digambar.
-      const ao = new GTAOPass(this.scene, this.camera, 1, 1);
-      ao.updateGtaoMaterial({ radius: 0.5, thickness: 1, scale: 1.2 });
-      ao.blendIntensity = 0.85;
-      // Sprite dan permukaan transparan tidak ikut dihitung AO.
-      const hooked = ao as unknown as { overrideVisibility(): void };
-      const hideDefault = hooked.overrideVisibility.bind(ao);
-      hooked.overrideVisibility = (): void => {
-        hideDefault();
-        this.scene.traverse((o) => {
-          const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
-          if ((o as THREE.Sprite).isSprite || mat?.transparent) o.visible = false;
-        });
-      };
-      composer.addPass(ao);
-      this.aoPass = ao;
-    }
     composer.addPass(viewPass);
 
     const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.5, 0.85);
@@ -625,12 +670,8 @@ export class GameRenderer {
     this.composerSamples = samples;
   }
 
-  private aoPass: GTAOPass | null = null;
-
   private disposeComposer(): void {
     this.composer?.dispose();
-    this.aoPass?.dispose();
-    this.aoPass = null;
     this.bloomPass?.dispose();
     this.outputPass?.dispose();
     this.gradePass?.dispose();
@@ -696,12 +737,12 @@ export class GameRenderer {
 
   /** Rendah: warna saja. Sedang: + normal map. Tinggi: + roughness map. */
   private applyDetail(): void {
-    const msaa = this.profile.msaa;
+    const { detail, roughness } = this.profile;
     for (const s of this.surfaces) {
-      s.mat.normalMap = msaa >= 2 ? s.normal : null;
-      s.mat.roughnessMap = msaa >= 4 ? s.rough : null;
+      s.mat.normalMap = detail >= 2 ? s.normal : null;
+      s.mat.roughnessMap = roughness ? s.rough : null;
       // roughnessMap dikalikan dengan roughness, jadi basisnya dinaikkan.
-      s.mat.roughness = msaa >= 4 ? 1 : s.base;
+      s.mat.roughness = roughness ? 1 : s.base;
       s.mat.needsUpdate = true;
     }
   }
@@ -1268,7 +1309,7 @@ export class GameRenderer {
       z: number,
     ): THREE.Mesh => {
       // Kehalusan mengikuti kualitas grafis: Rendah 1, Sedang 2, Tinggi 4.
-      const seg = this.profile.msaa >= 4 ? 4 : this.profile.msaa >= 2 ? 2 : 1;
+      const seg = this.profile.detail;
       const min = Math.min(w, h, d);
       let geometry: THREE.BufferGeometry;
       if (h > Math.max(w, d) * 1.3) {
@@ -2102,7 +2143,8 @@ export class GameRenderer {
       let visual = this.zombieVisuals.get(zombie.id);
       if (!visual) {
         visual = this.buildZombieVisual(zombie.type, zombie.id * 1.37);
-        decorateZombie(visual.group, visual.head, zombie.id, this.profile.msaa >= 4 ? 3 : this.profile.msaa >= 2 ? 2 : 1, zombie.type === 'spitter');
+        const detail = this.profile.detail;
+        decorateZombie(visual.group, visual.head, zombie.id, detail >= 4 ? 3 : detail >= 2 ? 2 : 1, zombie.type === 'spitter');
         if (zombie.type === 'brute') addBruteBelly(visual.group, visual.upperTorso, visual.head, [visual.leftUpperArm, visual.rightUpperArm]);
         this.zombieVisuals.set(zombie.id, visual);
         this.scene.add(visual.group);
@@ -2391,7 +2433,7 @@ export class GameRenderer {
     this.syncZombies(state, time);
     this.syncAcid(state);
     this.blastFx ??= new BlastFx(this.scene);
-    this.blastFx.update(state, time, this.profile.msaa, this.reduceEffects);
+    this.blastFx.update(state, time, this.profile.detail, this.reduceEffects);
     this.syncProjectiles(state, time);
     this.syncDrops(state, time);
     this.syncEffects(state, time, dt);

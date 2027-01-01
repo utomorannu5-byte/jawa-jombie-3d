@@ -16,15 +16,16 @@ if (!container || !hud) {
 const app = container;
 const settings = loadSettings();
 const newState = () => createInitialState(undefined, settings.difficulty);
+const touchDevice = isTouchDevice();
 let state = newState();
 void leaderboard.init();
-let gameRenderer = new GameRenderer(app, state, settings.quality);
+let gameRenderer = new GameRenderer(app, state, settings.quality, touchDevice);
 gameRenderer.reduceEffects = settings.reduceEffects;
 gameRenderer.setGraffitiNames(leaderboard.getNames());
 leaderboard.subscribe(() => gameRenderer.setGraffitiNames(leaderboard.getNames()));
 void document.fonts?.ready.then(() => gameRenderer.setGraffitiNames(leaderboard.getNames(), true));
 const input = new GameInput(app);
-const touch = isTouchDevice() ? createTouchControls(input) : null;
+const touch = touchDevice ? createTouchControls(input) : null;
 const audio = new GameAudio();
 audio.setVolume(settings.volume);
 audio.setMuted(settings.muted);
@@ -34,7 +35,7 @@ function newGame(): void {
   audio.stopAll();
   gameRenderer.dispose();
   state = newState();
-  gameRenderer = new GameRenderer(app, state, settings.quality);
+  gameRenderer = new GameRenderer(app, state, settings.quality, touchDevice);
   gameRenderer.reduceEffects = settings.reduceEffects;
   gameRenderer.setGraffitiNames(leaderboard.getNames());
   accumulator = 0;
@@ -46,12 +47,6 @@ const hudController = createHud(hud, {
   onStart: () => {
     audio.resume();
     void leaderboard.recordStart(settings.difficulty);
-    input.requestPointerLock();
-  },
-  onRestart: () => {
-    newGame();
-    void leaderboard.recordStart(settings.difficulty);
-    audio.resume();
     input.requestPointerLock();
   },
   onSettings: (patch) => {

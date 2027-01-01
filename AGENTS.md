@@ -17,7 +17,7 @@ Panduan untuk AI agent / developer di repo **Jawa Jombie** (Gua Belanda Bojong K
 - Suara: simulasi mengisi `state.soundEvents`; suara 3D dan ambience di `audio.updateWorld()`.
 - Visual: `renderer.ts` (scene, entitas, post-processing), `cave.ts` (dinding digeser berdasarkan posisi dunia agar tanpa retak; collision tetap grid, tonjolan < radius pemain), `props.ts`, `viewmodel.ts` (shotgun, tangan, animasi reload), `horror.ts` (kotoran, wajah, rambut zombie).
 - UI: `hud.ts` (data & overlay; hanya tombol `[data-role=cta]` yang memulai game), `menu.ts` + `theme.css` (splash, judul, menu, tata letak HUD), `minimap.ts`, `touch.ts`.
-- Kualitas: Rendah (tanpa bloom/bayangan), Sedang (+ normal map, bloom, MSAA 2×), Tinggi (+ roughness map, GTAO, MSAA 4×, bayangan senter 2048 + 3 obor).
+- Kualitas: Rendah (tanpa bloom/bayangan), Sedang (+ normal map, bloom, MSAA 2×), Tinggi (+ roughness map, MSAA 2×, bayangan senter 1024 + 1 obor 512). HP memakai preset khusus tanpa MSAA; Sedang HP: bayangan senter 512, Tinggi HP: + bloom + pixelRatio 1.5.
 - TypeScript `strict`, `noUnusedLocals`; 2 spasi, kutip tunggal, titik koma.
 
 ## Konfigurasi gameplay (jangan ubah tanpa persetujuan)

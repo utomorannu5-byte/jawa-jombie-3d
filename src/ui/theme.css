@@ -22,7 +22,43 @@
 @keyframes flicker { 0%,91%,95%,100% { opacity:1; } 93% { opacity:.55; } }
 #hud .menu-btn, #hud .overlay-cta, #hud [data-role=new-game] { display:block; width:240px; margin:8px auto; padding:10px; font:18px 'Special Elite',serif; color:#e8d9b0; background:#1c100b; border:1px solid #6b3520; cursor:pointer; animation:none; opacity:1; }
 #hud .menu-btn:hover, #hud .overlay-cta:hover { background:#5a1a10; }
-#hud .overlay-card:not([data-tab=settings]) .settings, #hud .overlay-card:not([data-tab=help]) .controls, #hud .overlay-card:not([data-tab=leaderboard]) .leaderboard { display:none; }
+#hud .overlay-card:not([data-tab=settings]) .settings, #hud .overlay-card:not([data-tab=help]) .controls, #hud .overlay-card:not([data-tab=leaderboard]) .leaderboard, #hud .overlay-card:not([data-tab=level]) .level-picker { display:none; }
+/* Menu utama: tombol mulai utama, tombol tab sekunder dalam satu baris. */
+#hud .overlay-cta { width:min(280px, 80vw); padding:12px 18px; margin:14px auto 10px; font:700 20px 'Oswald',sans-serif; letter-spacing:1px; text-transform:uppercase; background:#2f5a12; border:1px solid #a6ff4d; color:#f4ffe6; }
+#hud .overlay-cta:hover { background:#3f7a19; color:#fff; }
+#hud .nav { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; margin:0 auto 6px; }
+#hud .menu-btn { width:auto; min-width:132px; margin:0; padding:8px 14px; font:14px 'Oswald',sans-serif; letter-spacing:.5px; }
+#hud .menu-btn.active { background:#2f5a12; border-color:#a6ff4d; color:#fff; }
+#hud .menu-back { display:block; width:auto; margin:6px auto 0; padding:6px 12px; font:12px 'Oswald',sans-serif; letter-spacing:.5px; color:#c9c0a8; background:none; border:1px solid #ffffff26; cursor:pointer; }
+#hud .menu-back:hover { color:#fff; border-color:#a6ff4d; }
+#hud .overlay-card:not(:is([data-tab=settings],[data-tab=help],[data-tab=leaderboard],[data-tab=level])) .menu-back { display:none; }
+#hud .overlay-card:is([data-tab=settings],[data-tab=help],[data-tab=leaderboard],[data-tab=level]) :is(.menu-main,.overlay-cta) { display:none; }
+#hud .overlay-card[data-tab=level] .nav { display:none; }
+/* Panel tab: kotak rapi dengan judul dan keterangan singkat. */
+#hud .panel { width:min(480px, 88vw); margin:8px auto 0; padding:12px 16px; background:#120c08cc; border:1px solid #5a2a1866; text-align:left; cursor:default; }
+#hud .panel h2, #hud .panel-title { margin:0 0 10px; font:600 14px 'Oswald',sans-serif; letter-spacing:1.5px; text-transform:uppercase; color:#a6ff4d; }
+#hud .panel-note { margin:-4px 0 6px; font:12px 'Oswald',sans-serif; color:#c9c0a8; }
+#hud .panel label { display:flex; justify-content:space-between; align-items:center; gap:12px; font:14px 'Oswald',sans-serif; }
+#hud .best-row { max-width:480px; margin:6px auto 0; font:13px 'Oswald',sans-serif; }
+#hud .overlay-card:is([data-tab=settings],[data-tab=help],[data-tab=leaderboard],[data-tab=level]) .overlay-sub,
+#hud .overlay:is(.win,.lose) .menu-main { display:none; }
+#hud .overlay-card:is([data-tab=settings],[data-tab=help],[data-tab=leaderboard],[data-tab=level]) :is(.result,.best-row) { display:none; }
+#hud .controls-pc, #hud .controls-touch { display:flex; flex-wrap:wrap; gap:8px 16px; }
+#hud .controls.panel { display:flex; flex-direction:column; gap:10px; }
+#hud .help-goal { margin:0; font:14px/1.5 'Oswald',sans-serif; color:#f1ead8; }
+#hud .help-notes { margin:0; padding-left:18px; font:13px/1.5 'Oswald',sans-serif; color:#d6d0c0; }
+#hud .help-device { display:flex; flex-direction:column; gap:6px; }
+#hud .help-device h3 { margin:0; font:600 12px 'Oswald',sans-serif; letter-spacing:1px; text-transform:uppercase; color:#ffc857; }
+html.touch #hud .help-touch { order:-1; }
+/* Pemilih tingkat kesulitan sebelum mulai dan kartu kualitas grafis. */
+#hud .level-options, #hud .quality-options { display:grid; gap:8px; }
+#hud .level-option, #hud .quality-option { display:flex; flex-direction:column; gap:3px; width:100%; padding:10px 12px; text-align:left; font-family:'Oswald',sans-serif; color:#f1ead8; background:#1c100b; border:1px solid #6b3520; cursor:pointer; }
+#hud .level-option:hover, #hud .quality-option:hover, #hud .level-option:focus-visible, #hud .quality-option:focus-visible { background:#2f5a12; border-color:#a6ff4d; color:#fff; outline:none; }
+#hud .quality-option.active { background:#2f5a12; border-color:#a6ff4d; }
+#hud .level-option strong, #hud .quality-option strong { font-size:16px; letter-spacing:1px; text-transform:uppercase; color:#a6ff4d; }
+#hud .level-option span, #hud .quality-option span { font-size:12px; color:#c9c0a8; }
+#hud .quality-field { margin-bottom:8px; }
+#hud .field-label { display:block; margin-bottom:6px; font:14px 'Oswald',sans-serif; }
 #hud .name-field { display:flex; align-items:center; justify-content:center; gap:10px; margin:12px auto 2px; font:16px 'Oswald',sans-serif; letter-spacing:1px; cursor:default; }
 #hud .name-field input { width:170px; padding:6px 8px; background:#120c08; border:1px solid #6fae2f; color:#fff6e0; font:16px 'Oswald',sans-serif; text-align:center; outline:none; }
 #hud .name-field input:focus { border-color:#a6ff4d; box-shadow:0 0 10px #3f8f1288; }
@@ -35,7 +71,7 @@
 #hud .top5-row span:nth-child(3) { text-align:right; font-variant-numeric:tabular-nums; }
 #hud .top5-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #hud .top5-empty { padding:6px; text-align:center; color:#c9c0a8; }
-#hud .overlay-card:is([data-tab=settings],[data-tab=help],[data-tab=leaderboard]) .top5,
+#hud .overlay-card:is([data-tab=settings],[data-tab=help],[data-tab=leaderboard],[data-tab=level]) .top5,
 #hud .overlay.win .top5,
 #hud .overlay.lose .top5 { display:none; }
 #hud .leaderboard { margin:10px auto 4px; width:min(500px, 88vw); max-height:46vh; overflow-y:auto; font:13px 'Oswald',sans-serif; text-align:left; cursor:default; }

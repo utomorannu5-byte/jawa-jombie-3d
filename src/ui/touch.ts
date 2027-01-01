@@ -23,7 +23,6 @@ html.touch, html.touch body { overscroll-behavior:none; -webkit-user-select:none
 #touch .map { right:70px; top:10px; width:44px; height:44px; }
 html.touch #hud :is(.vital) { left:12px; top:62px; bottom:auto; width:150px; }
 html.touch #hud .weapon-box { left:50%; right:auto; translate:-50% 0; bottom:8px; font-size:20px; }
-html.touch #hud .controls { display:none; }
 html.touch #hud .minimap { top:58px; right:calc(10px + env(safe-area-inset-right)); left:auto; bottom:auto; padding:2px; opacity:.8; }
 html.touch #hud .minimap-head { display:none; }
 html.touch #hud .minimap.touch-hidden { display:none; }
