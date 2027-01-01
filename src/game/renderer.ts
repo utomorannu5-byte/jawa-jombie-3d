@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { buildCave } from './cave';
 import { buildGraffiti, disposeGraffiti } from './graffiti';
+import { ArsenalFx } from './arsenalfx';
 import { BlastFx } from './blast';
+import { GhostFx } from './ghostfx';
 import { addBruteBelly, decorateZombie } from './horror';
 import { buildProps } from './props';
 import { addKnifeArm, animateViewModel, buildShotgun, enableDepth } from './viewmodel';
@@ -2051,12 +2053,19 @@ export class GameRenderer {
     const knifeActive = state.status === 'playing' && state.meleeAnim > 0;
     const holding = state.weapon === 'knife';
     this.knifeGroup.visible = knifeActive || holding;
-    this.gunGroup.visible = !holding;
+    this.gunGroup.visible = state.weapon === 'shotgun';
     this.gunGroup.position.y -= state.switchTimer;
     if (holding && !knifeActive) {
       this.knifeGroup.position.set(0.22 + swayX, -0.24 + swayY - state.switchTimer, -0.45);
       this.knifeGroup.rotation.set(0.35, -0.3, -0.25);
     }
+    // Tebasan cepat (F) memakai tangan kiri: lepas dari pelindung laras, tetap dua tangan.
+    const offhand = knifeActive && !holding;
+    this.knifeGroup.scale.x = offhand ? -1.2 : 1.2;
+    (this.gunGroup.userData.rig as { left: THREE.Object3D }).left.visible = !offhand;
+    if (offhand) this.gunGroup.position.y -= 0.05;
+    this.arsenalFx ??= new ArsenalFx(this.scene, this.viewCamera);
+    this.arsenalFx.update(state, time, this.gunBase);
     this.knifeArc.visible = false;
     if (knifeActive) {
       const progress = 1 - Math.min(1, Math.max(0, state.meleeAnim / MELEE_ANIM_TIME));
@@ -2116,6 +2125,8 @@ export class GameRenderer {
 
   private acidMeshes: THREE.Mesh[] = [];
   private blastFx: BlastFx | null = null;
+  private ghostFx: GhostFx | null = null;
+  private arsenalFx: ArsenalFx | null = null;
   private readonly acidGeometry = new THREE.CircleGeometry(1.3, 24).rotateX(-Math.PI / 2);
   private readonly acidMaterial = new THREE.MeshBasicMaterial({ color: 0x5cff1a, transparent: true, opacity: 0.55, depthWrite: false });
 
@@ -2432,6 +2443,8 @@ export class GameRenderer {
 
     this.syncZombies(state, time);
     this.syncAcid(state);
+    this.ghostFx ??= new GhostFx(this.scene);
+    this.ghostFx.update(state, this.reduceEffects);
     this.blastFx ??= new BlastFx(this.scene);
     this.blastFx.update(state, time, this.profile.detail, this.reduceEffects);
     this.syncProjectiles(state, time);
@@ -2456,6 +2469,8 @@ export class GameRenderer {
 
   public dispose(): void {
     this.blastFx?.dispose();
+    this.ghostFx?.dispose();
+    this.arsenalFx?.dispose();
     window.removeEventListener('resize', this.onResize);
     this.disposeComposer();
     const disposeScene = (root: THREE.Object3D): void => {

@@ -55,7 +55,6 @@ export function createTouchControls(input: GameInput) {
   const move = root.querySelector<HTMLElement>('.move')!;
   const look = root.querySelector<HTMLElement>('.look')!;
   const knob = root.querySelector<HTMLElement>('.stick i')!;
-  let weapon: SimState['weapon'] = 'shotgun';
 
   /** Lacak satu jari per elemen; geser dilaporkan sebagai selisih. */
   const drag = (el: HTMLElement, start: () => void, moved: (dx: number, dy: number, x: number, y: number) => void, end: () => void): void => {
@@ -112,14 +111,13 @@ export function createTouchControls(input: GameInput) {
   button('fire', 'TEMBAK', () => input.tap('shoot'), true);
   button('reload', 'RELOAD', () => input.tap('reload'));
   button('knife', 'PISAU', () => input.tap('melee'));
-  button('swap', 'GANTI', () => input.tap(weapon === 'shotgun' ? 'knifeSlot' : 'gunSlot'));
+  button('swap', 'GANTI', () => input.tap('nextSlot'));
   button('use', 'BUKA', () => input.tap('interact'));
   button('map', 'PETA', () => input.tap('map'));
   button('pause', 'II', () => input.release());
 
   return {
     update(state: SimState, playing: boolean): void {
-      weapon = state.weapon;
       if (root.hidden === playing) {
         root.hidden = !playing;
         if (!playing) steer(0, 0);

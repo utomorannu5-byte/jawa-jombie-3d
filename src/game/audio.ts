@@ -19,6 +19,7 @@ export class GameAudio {
   private dripTimer = 3;
   private cues = new WeakSet<object>();
   private cued = new Set<string>();
+  private ghostCued = new WeakSet<object>();
   private vocalTimers = new Map<number, number>();
 
   public setVolume(volume: number): void {
@@ -285,7 +286,7 @@ export class GameAudio {
     for (const z of state.zombies) {
       if (z.alive && z.alert) nearest = Math.min(nearest, Math.hypot(z.x - state.playerX, z.z - state.playerZ));
     }
-    const level = this.reduceEffects ? 0 : Math.max(0, 1 - nearest / 12) * 0.06;
+    const level = this.reduceEffects || state.ghost?.type === 'kunti' ? 0 : Math.max(0, 1 - nearest / 12) * 0.06;
     this.tension.gain.setTargetAtTime(level, ctx.currentTime, 0.8);
 
     this.dripTimer -= dt;
@@ -307,6 +308,29 @@ export class GameAudio {
     } else {
       l.setPosition(state.playerX, 0, state.playerZ);
       l.setOrientation(fx, 0, fz, 0, 1, 0);
+    }
+
+    state.ghostsOff = this.reduceEffects;
+    const g = state.ghost;
+    if (g && !this.reduceEffects) {
+      if (g.type === 'kunti' && !this.ghostCued.has(g)) {
+        // Desir angin; tawa menyusul setelah ia hilang.
+        this.ghostCued.add(g);
+        this.noise(ctx, 0, 0.4, 0.3, 'bandpass', 1200);
+        for (let i = 0; i < 7; i++) this.tone(ctx, 'sine', 980 - i * 55, 760 - i * 55, 0.9 + i * 0.17, 0.13, 0.12 - i * 0.012);
+      } else if (g.type === 'pocong' && g.alertAt && !this.ghostCued.has(g)) {
+        // Pocong diam tanpa suara sampai menyadari pemain.
+        this.ghostCued.add(g);
+        this.tone(ctx, 'sine', 85, 35, 0.3, 0.3, 0.7);
+        this.noise(ctx, 0.3, 0.35, 0.18, 'bandpass', 600);
+      }
+    }
+
+    for (const f of state.flares) {
+      if (this.cues.has(f)) continue;
+      this.cues.add(f);
+      this.noise(ctx, 0, 1.4, 0.45, 'highpass', 2500);
+      this.tone(ctx, 'sawtooth', 200, 60, 0, 0.2, 0.4);
     }
 
     // Ledakan brute.

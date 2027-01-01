@@ -1,3 +1,5 @@
+import { fireFlare, fireRevolver, placeLoot, selectWeapon, updateArsenal } from './arsenal';
+import { updateGhost } from './ghosts';
 import { hurtPlayer } from './combat';
 import { tryFire, tryMelee, tryReload, updateReload } from './combat';
 import { CLIP_SIZE, FLOW_UPDATE_INTERVAL, LOOK_SENSITIVITY, MAX_AMMO, PITCH_LIMIT, PLAYER_MAX_HP, PLAYER_RADIUS, PLAYER_SPEED } from './config';
@@ -35,7 +37,7 @@ export function createInitialState(
   for (const zombie of zombies) zombie.damage = Math.round(zombie.damage * damageMul);
   const flowField = new Int16Array(maze.width * maze.height).fill(32767);
 
-  return {
+  const state: SimState = {
     seed,
     maze,
     status: 'playing',
@@ -59,9 +61,17 @@ export function createInitialState(
     clip: CLIP_SIZE,
     reloadTimer: 0,
     weapon: 'shotgun',
+    revolverAmmo: -1,
+    flareAmmo: 0,
+    loot: [],
+    flares: [],
     switchTimer: 0,
     hurtFromX: 0,
     hurtFromZ: 0,
+    ghost: null,
+    ghostTimer: 35,
+    ghostBullets: 0,
+    ghostsOff: false,
     acidPools: [],
     maxAmmo: MAX_AMMO,
     shotCooldown: 0,
@@ -105,6 +115,8 @@ export function createInitialState(
     elapsed: 0,
     rng: createRng((seed ^ 0x9e3779b9) >>> 0),
   };
+  state.loot = placeLoot(state);
+  return state;
 }
 
 /** Mouse look diterapkan sekali per frame (bukan per sub-step fisika). */
@@ -179,13 +191,15 @@ export function stepSimulation(state: SimState, input: InputState, dt: number): 
 
   let shotFired = false;
   state.switchTimer = Math.max(0, state.switchTimer - dt);
-  const wanted = input.slot === 1 ? 'shotgun' : input.slot === 2 ? 'knife' : state.weapon;
+  const wanted = input.slot ? selectWeapon(state, input.slot) : state.weapon;
   if (wanted !== state.weapon) {
     state.weapon = wanted;
     state.switchTimer = 0.3;
     state.reloadTimer = 0;
   }
   updateReload(state, dt);
+  updateGhost(state, dt);
+  updateArsenal(state, dt);
   for (const pool of state.acidPools) {
     pool.ttl -= dt;
     if (Math.hypot(pool.x - state.playerX, pool.z - state.playerZ) < 1.3) hurtPlayer(state, 5, pool.x, pool.z);
@@ -193,6 +207,8 @@ export function stepSimulation(state: SimState, input: InputState, dt: number): 
   state.acidPools = state.acidPools.filter((p) => p.ttl > 0);
   if (input.shoot && state.switchTimer === 0) {
     if (state.weapon === 'knife') tryMelee(state);
+    else if (state.weapon === 'revolver') shotFired = fireRevolver(state);
+    else if (state.weapon === 'flare') shotFired = fireFlare(state);
     else shotFired = tryFire(state);
   }
   if (input.melee) {

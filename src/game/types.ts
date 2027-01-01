@@ -145,6 +145,10 @@ export interface Zombie {
   stagger?: number;
   swell?: number;
   climb?: number;
+  /** Takut suar: sisa waktu dan sumber cahaya. */
+  fear?: number;
+  fearX?: number;
+  fearZ?: number;
   /** Arah dinding tempat crawler menempel (0,0 = atap). */
   wallX?: number;
   wallZ?: number;
@@ -204,10 +208,20 @@ export interface SimState {
   clip: number;
   /** Sisa waktu reload; 0 = tidak sedang reload. */
   reloadTimer: number;
-  weapon: 'shotgun' | 'knife';
+  weapon: import('./arsenal').Weapon;
+  /** -1 = revolver belum ditemukan. */
+  revolverAmmo: number;
+  flareAmmo: number;
+  loot: import('./arsenal').Loot[];
+  flares: import('./arsenal').Flare[];
   switchTimer: number;
   hurtFromX: number;
   hurtFromZ: number;
+  ghost: import('./ghosts').Ghost | null;
+  ghostTimer: number;
+  ghostBullets: number;
+  /** Mode tenang: hantu tidak muncul. */
+  ghostsOff: boolean;
   acidPools: { x: number; z: number; ttl: number }[];
   maxAmmo: number;
   shotCooldown: number;

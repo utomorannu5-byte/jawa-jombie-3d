@@ -348,6 +348,16 @@ export function updateZombies(state: SimState, dt: number, gunshotHeard: boolean
       zombie.stagger = (zombie.stagger ?? 0) - dt;
       continue;
     }
+    if ((zombie.fear ?? 0) > 0) {
+      zombie.fear = (zombie.fear ?? 0) - dt;
+      const ax = zombie.x - (zombie.fearX ?? zombie.x);
+      const az = zombie.z - (zombie.fearZ ?? zombie.z);
+      const l = Math.hypot(ax, az) || 1;
+      zombie.bodyY = zombie.type === 'crawler' ? 0.38 : zombie.bodyY;
+      zombie.headY = zombie.type === 'crawler' ? 0.8 : zombie.headY;
+      moveZombie(state, zombie, ax / l, az / l, dt);
+      continue;
+    }
     if (zombie.type === 'brute' && updateBrute(state, zombie, dist, sees, dt)) continue;
     if (zombie.type === 'crawler' && updateCrawler(state, zombie, dist, sees, dirX, dirZ, dt)) continue;
     if ((zombie.windup ?? 0) > 0) {

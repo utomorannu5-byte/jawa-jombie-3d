@@ -38,14 +38,14 @@ export class GameInput {
     this.lookDY += dy;
   }
 
-  public tap(action: 'shoot' | 'reload' | 'melee' | 'interact' | 'map' | 'gunSlot' | 'knifeSlot'): void {
+  public tap(action: 'shoot' | 'reload' | 'melee' | 'interact' | 'map' | 'nextSlot'): void {
     if (!this.locked) return;
     if (action === 'shoot') this.shootRequested = true;
     else if (action === 'reload') this.reloadRequested = true;
     else if (action === 'melee') this.meleeRequested = true;
     else if (action === 'interact') this.interactRequested = true;
     else if (action === 'map') this.toggleMapRequested = true;
-    else this.slotRequested = action === 'gunSlot' ? 1 : 2;
+    else this.slotRequested = 5;
   }
 
   /** Lepas kendali (jeda). Di HP tidak ada pointer lock. */
@@ -83,8 +83,8 @@ export class GameInput {
     if (this.locked && event.code === 'KeyF') {
       this.meleeRequested = true;
     }
-    if (this.locked && (event.code === 'Digit1' || event.code === 'Digit2')) {
-      this.slotRequested = event.code === 'Digit1' ? 1 : 2;
+    if (this.locked && /^Digit[1-4]$/.test(event.code)) {
+      this.slotRequested = Number(event.code.slice(5));
     }
     if (this.locked && event.code === 'KeyR') {
       this.reloadRequested = true;

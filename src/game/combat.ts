@@ -1,3 +1,4 @@
+import { shootGhost } from './ghosts';
 import { AMMO_DROP_CHANCE, BULLET_BODY_DAMAGE, BULLET_HEAD_DAMAGE, CLIP_SIZE, PELLET_COUNT, PELLET_SPREAD, RELOAD_TIME, DEATH_ANIM_TIME, EYE_HEIGHT, FIRE_COOLDOWN, MAX_ACTIVE_IMPACTS, MAX_ACTIVE_TRACERS, MELEE_ARC_COS, MELEE_COOLDOWN, MELEE_DAMAGE, MELEE_RANGE, PLAYER_INVULN_TIME, SHOOT_RANGE } from './config';
 import { collidesWithWalls, raycastMaze } from './maze';
 import { showToast } from './toast';
@@ -187,6 +188,7 @@ export function tryFire(state: SimState): boolean {
   state.soundEvents.push('shoot');
 
   const aim = getViewDirection(state);
+  shootGhost(state, aim.x, aim.z);
   const rightX = Math.cos(state.playerYaw);
   const rightZ = -Math.sin(state.playerYaw);
   // Damage per zombie dijumlahkan dulu agar suara kena hanya sekali.

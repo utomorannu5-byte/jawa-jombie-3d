@@ -55,3 +55,7 @@ Tidak ada test suite permanen. Perubahan visual harus di-playtest di browser; ja
 - Pointer lock dan audio membutuhkan gestur klik pengguna; `audio.resume()` dipanggil dari tombol Mulai.
 - Peringatan ukuran chunk >500 kB saat build adalah normal (Three.js).
 - Build warning, pesan error TypeScript, dan hasil playtest sebaiknya dilaporkan apa adanya; jangan mengklaim fitur sudah teruji di browser jika hanya diuji di Node.
+
+- Hantu figuran (pocong, kuntilanak): `ghosts.ts` (logika) dan `ghostfx.ts` (visual). Tanpa damage, jeda 45-90 dtk; kuntilanak melesat 0.5 dtk, pocong diam di pojok lalu kabur saat didekati, tidak muncul saat amunisi <=2, dikeroyok, atau mode tenang.
+
+- Senjata temuan (`arsenal.ts`, `arsenalfx.ts`): revolver (selalu ada, sisa 2-5 peluru, 1 headshot membunuh walker) dan pistol suar (peluang 60%, 1-3 suar). Tanpa isi ulang. Tombol 3 dan 4.

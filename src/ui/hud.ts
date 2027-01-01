@@ -378,7 +378,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
     setText(resKills, `${state.zombiesKilled} / ${state.zombieCount}`);
     setText(resAmmo, `${state.ammo + state.clip} peluru`);
     setText(resBoxes, `${state.ammoBoxesCollected} / ${state.ammoBoxes.length}`);
-    setText(resShots, `${state.shotsFired}`);
+    setText(resShots, `${state.shotsFired} (terbuang ke hantu: ${state.ghostBullets})`);
   };
 
   return {
@@ -448,7 +448,17 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
       setText(ammoEl, state.reloadTimer > 0 ? `Reload... | ${state.ammo}` : `${state.clip} | ${state.ammo}`);
       const knife = state.weapon === 'knife';
       const shells = '▮'.repeat(state.clip) + '▯'.repeat(Math.max(0, 2 - state.clip));
-      setText(weaponEl, knife ? '2 · PISAU' : `1 · SHOTGUN\n${state.reloadTimer > 0 ? 'RELOAD' : shells}  ${state.ammo}`);
+      const ammoText = state.reloadTimer > 0 ? 'RELOAD' : shells;
+      setText(
+        weaponEl,
+        knife
+          ? '2 · PISAU'
+          : state.weapon === 'revolver'
+            ? `3 · REVOLVER\n${state.revolverAmmo} peluru`
+            : state.weapon === 'flare'
+              ? `4 · PISTOL SUAR\n${state.flareAmmo} suar`
+              : `1 · SHOTGUN\n${ammoText}  ${state.ammo}`,
+      );
       // Crosshair melebar saat bergerak dan sesaat setelah menembak.
       const spread = knife ? 0.7 : 1.4 + (state.playerMoving ? 0.35 : 0) + Math.min(1, state.shotCooldown / 0.55) * 0.9;
       crosshairEl.style.scale = String(spread);

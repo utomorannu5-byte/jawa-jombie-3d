@@ -77,7 +77,7 @@ function limb(from: number, to: number, start: number, end: number, wrinkle = 0)
 }
 
 /** Tangan bersarung yang menggenggam: telapak di titik asal, benda berada di atasnya. */
-function hand(side: 1 | -1, trigger = false): THREE.Group {
+export function hand(side: 1 | -1, trigger = false): THREE.Group {
   const skin = material(worn('#8f6a50', '#3a140e', '#5a0a06'), 0, 0.75);
   const glove = material(worn('#2e2218', '#0d0906', '#6b5236'), 0.05, 0.85);
   const jacket = material(worn('#3d4236', '#171a12', '#6b6f5c'), 0, 0.95);
