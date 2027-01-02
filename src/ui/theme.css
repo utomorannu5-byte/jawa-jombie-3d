@@ -101,3 +101,9 @@ html.touch #hud .help-touch { order:-1; }
 #hud .menu-btn:hover, #hud .overlay-cta:hover, #hud [data-role=new-game]:hover { background:#2f5a12; color:#fff; }
 /* Ringan: animasi detak hanya saat bermain. */
 #hud:not(.locked) .vital svg { animation:none; }
+/* Pengaturan posisi tombol sentuh: hanya HP; PC tidak berubah. */
+#hud .touch-settings { display:none; }
+html.touch #hud .touch-settings { display:flex; flex-direction:column; gap:6px; margin:4px 0; padding-top:8px; border-top:1px solid #ffffff1f; }
+html.touch #hud .touch-settings .field-label { margin:0; font:600 13px 'Oswald',sans-serif; letter-spacing:.5px; color:#f1ead8; }
+html.touch #hud [data-role=edit-touch] { width:100%; padding:9px 10px; border:1px solid #a6ff4d; background:#2f5a12; color:#f4ffe6; font:600 14px 'Oswald',sans-serif; letter-spacing:.8px; text-transform:uppercase; cursor:pointer; }
+html.touch #hud [data-role=edit-touch]:hover { background:#3f7a19; }

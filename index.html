@@ -3,15 +3,38 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Jawa Jombie 3D</title>
+    <title>Jawa Jombie 3D — FPS Horor Gua Belanda Bojong Kenyot</title>
+    <meta name="description" content="Jawa Jombie 3D: FPS horor survival di Gua Belanda Bojong Kenyot. Cari kunci, lawan zombie dan hantu, lalu keluar. Gratis dimainkan di browser, PC maupun HP." />
+    <meta name="theme-color" content="#070503" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Jawa Jombie 3D — FPS Horor Gua Belanda Bojong Kenyot" />
+    <meta property="og:description" content="Cari kunci, lawan zombie dan hantu, lalu keluar dari gua. Gratis dimainkan di browser, PC maupun HP." />
+    <meta property="og:url" content="https://utomorannu5-byte.github.io/jawa-jombie-3d/" />
+    <meta property="og:image" content="https://utomorannu5-byte.github.io/jawa-jombie-3d/betaposter.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="/src/ui/landing.css" />
     <style>
-      html, body, #app {
+      html, body {
         margin: 0;
         width: 100%;
+        min-height: 100%;
+        background: #070503;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      body {
+        overflow-x: hidden;
+      }
+      body.playing {
         height: 100%;
         overflow: hidden;
-        background: #05060a;
-        font-family: system-ui, -apple-system, sans-serif;
+      }
+      #app {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+      }
+      body:not(.playing) :is(#app, #hud) {
+        display: none;
       }
       #app canvas {
         display: block;
@@ -363,6 +386,208 @@
     </style>
   </head>
   <body>
+    <div id="landing">
+      <header class="lp-header">
+        <div class="lp-wrap lp-header__in">
+          <a class="lp-brand" href="#atas">
+            <span class="lp-brand__mark">JJ</span>
+            Jawa Jombie
+            <small>Gua Belanda Bojong Kenyot</small>
+          </a>
+          <nav class="lp-nav" aria-label="Menu halaman">
+            <a href="#fitur">Fitur</a>
+            <a href="#cara-main">Cara Bermain</a>
+            <a href="#faq">FAQ</a>
+          </nav>
+          <button class="lp-btn lp-btn--primary lp-header__cta" type="button" data-start>Main Sekarang</button>
+          <details class="lp-menu">
+            <summary>Menu</summary>
+            <nav aria-label="Menu halaman (HP)">
+              <a href="#fitur">Fitur</a>
+              <a href="#cara-main">Cara Bermain</a>
+              <a href="#faq">FAQ</a>
+              <button class="lp-btn lp-btn--primary lp-btn--block" type="button" data-start>Main Sekarang</button>
+            </nav>
+          </details>
+        </div>
+      </header>
+
+      <main id="atas">
+        <section class="lp-hero">
+          <div class="lp-wrap lp-hero__grid">
+            <div class="lp-hero__copy">
+              <p class="lp-eyebrow"><span class="lp-dot"></span> Beta terbuka · Gratis di browser</p>
+              <h1>Cari kunci. Buka pintu. <span>Jangan jadi santapan.</span></h1>
+              <p class="lp-lead">Jawa Jombie 3D adalah FPS horor di Gua Belanda Bojong Kenyot. Telusuri labirin bawah tanah, hadapi zombie dan hantu figuran, lalu keluar sebelum nyawamu habis.</p>
+              <div class="lp-ctas">
+                <button class="lp-btn lp-btn--primary lp-btn--lg" type="button" data-start>Main Sekarang</button>
+                <a class="lp-btn lp-btn--lg" href="#cara-main">Cara Bermain</a>
+              </div>
+              <ul class="lp-hero__facts">
+                <li>Tanpa unduh</li>
+                <li>PC &amp; HP</li>
+                <li>Papan skor global</li>
+              </ul>
+            </div>
+            <div class="lp-hero__media">
+              <figure class="lp-poster">
+                <img src="/betaposter.jpg" width="1024" height="1024" fetchpriority="high" decoding="async" alt="Poster Jawa Jombie 3D: Gua Belanda Bojong Kenyot — Mainkan Kalau Berani. Open Beta." />
+              </figure>
+              <div class="lp-float lp-float--a"><span>Mode</span><strong>Mudah · Normal · Sulit</strong></div>
+              <div class="lp-float lp-float--b"><span>Senjata temuan</span><strong>Revolver · Pistol suar</strong></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="lp-strip" aria-label="Sekilas permainan">
+          <div class="lp-wrap lp-strip__grid">
+            <div class="lp-stat"><strong>5</strong><span>Jenis zombie</span></div>
+            <div class="lp-stat"><strong>2</strong><span>Hantu figuran</span></div>
+            <div class="lp-stat"><strong>3</strong><span>Tingkat kesulitan</span></div>
+            <div class="lp-stat"><strong>100%</strong><span>Gratis di browser</span></div>
+          </div>
+        </section>
+
+        <section class="lp-section" id="fitur">
+          <div class="lp-wrap">
+            <div class="lp-head">
+              <p class="lp-head__eyebrow">Fitur</p>
+              <h2>Bukan sekadar lari di gelap</h2>
+              <p>Setiap sudut gua punya kejutan: zombie dengan gaya berbeda, hantu yang mengintip dari pojok, dan senjata langka yang mengubah nasib.</p>
+            </div>
+            <div class="lp-cards">
+              <article class="lp-card">
+                <div class="lp-card__icon">Z</div>
+                <h3>Zombie yang beda gaya</h3>
+                <p><b>Walker</b> jadi ancaman dasar, <b>Runner</b> zigzag acak, <b>Brute</b> membengkak lalu meledak jadi asam, <b>Crawler</b> merayap di atap, dan <b>Spitter</b> punya ancang-ancang sebelum menyemprot.</p>
+              </article>
+              <article class="lp-card">
+                <div class="lp-card__icon">H</div>
+                <h3>Hantu figuran</h3>
+                <p><b>Pocong</b> diam di pojok lalu kabur saat didekati; <b>Kuntilanak</b> melesat cepat. Keduanya tidak melukai, tapi bisa membuang peluru dan bikin nyali susut.</p>
+              </article>
+              <article class="lp-card">
+                <div class="lp-card__icon">S</div>
+                <h3>Senjata temuan</h3>
+                <p>Shotgun dan pisau jadi andalan. <b>Revolver</b> selalu ada dengan sisa 2–5 peluru, dan <b>pistol suar</b> kadang muncul. Tanpa isi ulang — pakai dengan hitungan.</p>
+              </article>
+              <article class="lp-card">
+                <div class="lp-card__icon">G</div>
+                <h3>Gua yang terasa hidup</h3>
+                <p>Dinding batu bergeser mengikuti langkahmu, obor berkedip, dan bunyi langkah serta erangan dibuat prosedural. Semua visual dan suara dibangkitkan tanpa aset luar.</p>
+              </article>
+              <article class="lp-card">
+                <div class="lp-card__icon">#</div>
+                <h3>Papan skor global</h3>
+                <p>Isi nama pemain dulu, lalu skor, waktu, dan mode yang kamu pilih ikut tercatat. Lima peringkat teratas langsung tampil di menu utama.</p>
+              </article>
+              <article class="lp-card">
+                <div class="lp-card__icon">N</div>
+                <h3>Namamu di dinding gua</h3>
+                <p>Setiap pemain di papan skor meninggalkan jejak berupa grafiti nama di dinding gua. Begitu masuk, namamu ikut terpampang saat orang lain menyusuri lorong.</p>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section class="lp-section lp-section--soft" id="cara-main">
+          <div class="lp-wrap">
+            <div class="lp-head">
+              <p class="lp-head__eyebrow">Cara Bermain</p>
+              <h2>Masuk, cari kunci, keluar</h2>
+            </div>
+            <div class="lp-play">
+              <div>
+                <p class="lp-goal"><b>Tujuan:</b> keluar dari dungeon. Telusuri labirin, cari <b>kunci</b>, lalu buka <b>pintu keluar</b> sebelum nyawamu habis diserang zombie.</p>
+                <ul class="lp-notes">
+                  <li>Ambil <b>peta</b> yang berserakan untuk melihat rute, kunci, dan pintu keluar.</li>
+                  <li><b>Kotak amunisi</b> menambah peluru. Shotgun kuat dari dekat; pisau hemat peluru tetapi jangkauannya pendek.</li>
+                  <li>Tekan <b>E / Buka</b> untuk mengambil item atau membuka pintu keluar saat sudah membawa kunci.</li>
+                  <li>Pilih <b>Mudah</b>, <b>Normal</b>, atau <b>Sulit</b> setiap kali memulai permainan baru.</li>
+                </ul>
+              </div>
+              <div class="lp-devices">
+                <div class="lp-device lp-device--pc">
+                  <h3>Kontrol di PC / Laptop</h3>
+                  <div class="lp-keys">
+                    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Gerak</span>
+                    <span><kbd>Mouse</kbd> Lihat sekeliling</span>
+                    <span><kbd>Klik kiri</kbd> Tembak shotgun</span>
+                    <span><kbd>R</kbd> Isi ulang peluru</span>
+                    <span><kbd>1</kbd><kbd>2</kbd> Shotgun / pisau</span>
+                    <span><kbd>F</kbd> Tebas pisau</span>
+                    <span><kbd>E</kbd> Ambil item / buka pintu</span>
+                    <span><kbd>M</kbd> Perbesar peta</span>
+                    <span><kbd>3</kbd><kbd>4</kbd> Revolver / pistol suar</span>
+                    <span><kbd>Esc</kbd> Jeda / lepas mouse</span>
+                  </div>
+                </div>
+                <div class="lp-device lp-device--touch">
+                  <h3>Kontrol di HP (Layar Sentuh)</h3>
+                  <div class="lp-keys">
+                    <span><kbd>Joystick</kbd> Gerak</span>
+                    <span><kbd>Geser kanan</kbd> Lihat sekeliling</span>
+                    <span><kbd>TEMBAK</kbd> Tembak (geser untuk membidik)</span>
+                    <span><kbd>RELOAD</kbd> Isi ulang peluru</span>
+                    <span><kbd>PISAU</kbd> Tebas pisau</span>
+                    <span><kbd>GANTI</kbd> Ganti senjata</span>
+                    <span><kbd>BUKA</kbd> Ambil item / buka pintu</span>
+                    <span><kbd>PETA</kbd> Perbesar peta</span>
+                    <span><kbd>II</kbd> Jeda / lepas kendali</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="lp-section" id="faq">
+          <div class="lp-wrap">
+            <div class="lp-head">
+              <p class="lp-head__eyebrow">FAQ</p>
+              <h2>Pertanyaan yang sering muncul</h2>
+            </div>
+            <div class="lp-faq">
+              <details>
+                <summary>Apakah game ini gratis?</summary>
+                <p>Ya. Jawa Jombie 3D masih beta terbuka dan bisa langsung dimainkan di browser tanpa mengunduh atau memasang aplikasi apa pun.</p>
+              </details>
+              <details>
+                <summary>Perlu daftar akun?</summary>
+                <p>Tidak. Cukup isi nama pemain (minimal 2 karakter) sebelum mulai, supaya skormu tercatat di papan skor dan namamu muncul sebagai grafiti di dinding gua.</p>
+              </details>
+              <details>
+                <summary>Bisa dimainkan di HP?</summary>
+                <p>Bisa. Di HP kontrol berubah jadi joystick dan tombol sentuh, dan kualitas grafis memakai preset khusus HP. Mainkan dalam posisi mendatar (lanskap).</p>
+              </details>
+              <details>
+                <summary>Apakah ada mode multiplayer?</summary>
+                <p>Belum. Saat ini permainannya satu pemain melawan gua. Yang menghubungkan pemain adalah papan skor global dan grafiti nama di dinding gua.</p>
+              </details>
+              <details>
+                <summary>Bisakah mengatur kualitas grafis?</summary>
+                <p>Bisa. Di menu Pengaturan ada pilihan Rendah, Sedang, dan Tinggi. Default-nya Rendah agar aman di HP; kalau perangkatmu kuat, naikkan ke Sedang atau Tinggi.</p>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <section class="lp-final">
+          <div class="lp-wrap">
+            <h2>Siap masuk gua?</h2>
+            <p>Nyalakan lampu, tarik napas, dan pastikan namamu sudah siap terpampang di dinding.</p>
+            <button class="lp-btn lp-btn--primary lp-btn--lg" type="button" data-start>Main Sekarang</button>
+          </div>
+        </section>
+      </main>
+
+      <footer class="lp-footer">
+        <div class="lp-wrap lp-footer__in">
+          <span>Jawa Jombie 3D · Gua Belanda Bojong Kenyot — dibuat oleh uTomoGimbot</span>
+          <a href="#atas">Kembali ke atas</a>
+        </div>
+      </footer>
+    </div>
     <div id="app"></div>
     <div id="hud"></div>
     <script type="module" src="/src/main.ts"></script>

@@ -67,13 +67,6 @@ export function installMenu(root: HTMLElement): MenuController {
   back.addEventListener('click', () => tab(''));
   cta.addEventListener('click', () => tab(''));
   cta.after(nav, back);
-  const title = make('div', 'screen', '<h1>JAWA JOMBIE</h1><p>Gua Belanda Bojong Kenyot</p><p>by uTomoGimbot</p><p class="press">Klik untuk memulai</p>');
-
-  const splash = make('div', 'screen', '<p>uTomoGimbot</p><p>mempersembahkan</p>');
-  root.append(title, splash);
-  const timer = window.setTimeout(() => splash.classList.add('gone'), 2600);
-  splash.addEventListener('click', () => splash.classList.add('gone'));
-  title.addEventListener('click', () => title.classList.add('gone'));
 
   // Hanya tombol yang memulai permainan, bukan klik di sembarang tempat.
   const guard = (e: Event): void => {
@@ -92,7 +85,6 @@ export function installMenu(root: HTMLElement): MenuController {
   return {
     tab,
     dispose: () => {
-      window.clearTimeout(timer);
       observer.disconnect();
       root.removeEventListener('click', guard, true);
       window.removeEventListener('keydown', onKey);

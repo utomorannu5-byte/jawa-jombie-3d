@@ -8,6 +8,17 @@ export function isGraphicsQuality(value: unknown): value is GraphicsQuality {
   return typeof value === 'string' && (GRAPHICS_QUALITIES as readonly string[]).includes(value);
 }
 
+/** Kontrol sentuh yang posisinya bisa diatur pemain. PETA dan jeda tetap. */
+export const TOUCH_CONTROL_IDS = ['stick', 'fire', 'reload', 'knife', 'swap', 'use'] as const;
+export type TouchControlId = (typeof TOUCH_CONTROL_IDS)[number];
+
+export interface TouchPoint {
+  x: number;
+  y: number;
+}
+
+export type TouchLayout = Partial<Record<TouchControlId, TouchPoint>>;
+
 export interface Settings {
   difficulty: Difficulty;
   volume: number;
@@ -15,6 +26,8 @@ export interface Settings {
   sensitivity: number;
   reduceEffects: boolean;
   quality: GraphicsQuality;
+  /** Posisi tombol sentuh relatif layar; kosong = tata letak bawaan. */
+  touchLayout: TouchLayout;
   /** Waktu menang tercepat (detik) per tingkat kesulitan. */
   best: Partial<Record<Difficulty, number>>;
 }
@@ -40,6 +53,7 @@ function normalizeSettings(raw: unknown): Settings {
     reduceEffects: false,
     // Default Rendah: aman untuk iGPU ThinkPad X240; pemain bisa naik ke Sedang/Tinggi.
     quality: 'low',
+    touchLayout: {},
     best: {},
   };
   if (typeof raw !== 'object' || raw === null) return defaults;
@@ -61,6 +75,21 @@ function normalizeSettings(raw: unknown): Settings {
   }
   if (isGraphicsQuality(data.quality)) {
     defaults.quality = data.quality;
+  }
+  if (typeof data.touchLayout === 'object' && data.touchLayout !== null) {
+    const rawLayout = data.touchLayout as Record<string, unknown>;
+    for (const id of TOUCH_CONTROL_IDS) {
+      const point = rawLayout[id];
+      if (typeof point !== 'object' || point === null) continue;
+      const { x, y } = point as Record<string, unknown>;
+      if (typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)) {
+        if (x < 0 || x > 1 || y < 0 || y > 1) {
+          defaults.touchLayout[id] = { x: clamp(x, 0, 1), y: clamp(y, 0, 1) };
+        } else {
+          defaults.touchLayout[id] = { x, y };
+        }
+      }
+    }
   }
 
   if (typeof data.best === 'object' && data.best !== null) {

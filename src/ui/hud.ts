@@ -9,6 +9,7 @@ import { isValidUsername, leaderboard, normalizeUsername } from './leaderboard';
 export interface HudCallbacks {
   onStart: () => void;
   onSettings: (patch: Partial<Settings>) => void;
+  onEditTouchLayout: () => void;
 }
 
 export interface HudController {
@@ -107,6 +108,11 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
           <label>Bisukan suara <input type="checkbox" data-role="set-muted"></label>
           <label>Sensitivitas mouse <input type="range" min="0.3" max="2.5" step="0.1" data-role="set-sensitivity"></label>
           <label>Kurangi guncangan &amp; kilatan <input type="checkbox" data-role="set-reduce"></label>
+          <div class="touch-settings">
+            <span class="field-label">Kontrol layar sentuh</span>
+            <button type="button" data-role="edit-touch">Atur Posisi Tombol</button>
+            <p class="panel-note">Geser joystick dan tombol aksi sesuai keinginan. PETA dan tombol jeda tetap.</p>
+          </div>
           <button type="button" data-role="new-game">Mulai Baru</button>
         </div>
         <div class="controls panel" data-role="controls">
@@ -134,7 +140,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
           <div class="help-device help-touch">
             <h3>Kontrol di HP (Layar Sentuh)</h3>
             <div class="controls-touch">
-              <span><kbd>Joystick kiri</kbd> Gerak</span>
+              <span><kbd>Joystick</kbd> Gerak</span>
               <span><kbd>Geser kanan</kbd> Lihat sekeliling</span>
               <span><kbd>TEMBAK</kbd> Tembak (geser untuk membidik)</span>
               <span><kbd>RELOAD</kbd> Isi ulang peluru</span>
@@ -331,6 +337,7 @@ export function createHud(root: HTMLElement, callbacks: HudCallbacks, settings: 
   muted.addEventListener('change', () => callbacks.onSettings({ muted: muted.checked }));
   sensitivity.addEventListener('input', () => callbacks.onSettings({ sensitivity: Number(sensitivity.value) }));
   reduce.addEventListener('change', () => callbacks.onSettings({ reduceEffects: reduce.checked }));
+  q('edit-touch').addEventListener('click', () => callbacks.onEditTouchLayout());
   const openLevelPicker = (): void => {
     if (!requireName()) return;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();

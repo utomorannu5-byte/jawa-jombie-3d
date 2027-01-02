@@ -1,0 +1,226 @@
+@import '@fontsource/pirata-one/400.css';
+@import '@fontsource/oswald/400.css';
+@import '@fontsource/oswald/500.css';
+@import '@fontsource/oswald/600.css';
+@import '@fontsource/oswald/700.css';
+@import '@fontsource/special-elite/400.css';
+
+/* Landing page (index.html), tampil sebelum game di-boot. */
+#landing {
+  --bg: #070503;
+  --panel: #0e0a07;
+  --line: #5a2a18;
+  --green: #a6ff4d;
+  --green-dark: #2f5a12;
+  --amber: #ffc857;
+  --bone: #f1ead8;
+  --muted: #b9ad98;
+  position: relative;
+  overflow: hidden;
+  color: var(--bone);
+  background: var(--bg);
+  font-family: 'Oswald', sans-serif;
+  line-height: 1.55;
+}
+body.playing #landing { display: none; }
+#landing *, #landing *::before, #landing *::after { box-sizing: border-box; }
+#landing a { color: inherit; text-decoration: none; }
+#landing h1, #landing h2, #landing h3, #landing p { margin: 0; }
+#landing section { scroll-margin-top: 84px; }
+#landing :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+
+.lp-wrap { width: min(1160px, calc(100% - 48px)); margin-inline: auto; }
+
+/* Tombol */
+.lp-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 10px 18px; border: 1px solid var(--green); border-radius: 2px;
+  font: 600 15px 'Oswald', sans-serif; letter-spacing: .8px; text-transform: uppercase;
+  color: var(--bone); background: transparent; cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s, transform .15s;
+}
+.lp-btn:hover { border-color: var(--green); background: #ffffff12; }
+.lp-btn--primary { background: var(--green); color: #0d2005; border-color: var(--green); }
+.lp-btn--primary:hover { background: #c4ff82; color: #0d2005; transform: translateY(-1px); }
+.lp-btn--lg { padding: 14px 26px; font-size: 17px; }
+.lp-btn--block { width: 100%; }
+
+/* Header */
+.lp-header {
+  position: sticky; top: 0; z-index: 20;
+  background: #070503e6; border-bottom: 1px solid #5a2a1866;
+  backdrop-filter: blur(8px);
+}
+.lp-header__in { display: flex; align-items: center; gap: 20px; height: 64px; }
+.lp-brand { display: flex; align-items: center; gap: 10px; font: 400 26px 'Pirata One', serif; color: var(--green); white-space: nowrap; }
+.lp-brand small { display: none; font: 400 11px 'Oswald', sans-serif; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
+.lp-brand__mark {
+  display: grid; place-items: center; width: 34px; height: 34px;
+  border: 1px solid var(--green); border-radius: 2px; background: #12210a;
+  font: 700 14px 'Oswald', sans-serif; letter-spacing: .5px;
+}
+.lp-nav { display: flex; gap: 22px; margin-left: auto; font-size: 14px; letter-spacing: .6px; color: var(--bone); }
+.lp-nav a { padding: 4px 0; border-bottom: 1px solid transparent; }
+.lp-nav a:hover { color: var(--green); border-color: var(--green); }
+.lp-header__cta { padding: 8px 16px; font-size: 13px; }
+.lp-menu { display: none; position: relative; margin-left: auto; }
+.lp-menu summary {
+  list-style: none; padding: 8px 12px; border: 1px solid var(--line);
+  font-size: 13px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; color: var(--bone);
+}
+.lp-menu summary::-webkit-details-marker { display: none; }
+.lp-menu[open] summary { border-color: var(--green); color: var(--green); }
+.lp-menu nav {
+  position: absolute; right: 0; top: calc(100% + 10px); min-width: 220px; padding: 10px;
+  display: flex; flex-direction: column; gap: 4px;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: 0 18px 40px #000c;
+}
+.lp-menu nav a { padding: 10px 12px; font-size: 15px; }
+.lp-menu nav a:hover { background: #ffffff0d; color: var(--green); }
+.lp-menu nav .lp-btn { margin-top: 6px; }
+
+/* Hero */
+.lp-hero { position: relative; padding: 72px 0 80px; }
+.lp-hero::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 50% at 78% 45%, #ffc8571c, transparent 70%),
+    radial-gradient(ellipse 50% 60% at 10% 0%, #6fae2f12, transparent 70%),
+    linear-gradient(#07050300, #070503);
+}
+.lp-hero__grid { position: relative; display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: center; }
+.lp-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px; margin-bottom: 18px;
+  font: 500 12px 'Oswald', sans-serif; letter-spacing: 2px; text-transform: uppercase; color: var(--amber);
+}
+.lp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); animation: lp-pulse 2s ease-in-out infinite; }
+@keyframes lp-pulse { 50% { opacity: .35; } }
+.lp-hero h1 {
+  font: 400 clamp(40px, 4.8vw, 64px)/1 'Pirata One', serif;
+  color: var(--bone); text-shadow: 0 3px 0 #2a0503;
+}
+.lp-hero h1 span { display: block; color: var(--green); text-shadow: 0 3px 0 #123300, 0 0 22px #3f8f1288; }
+.lp-lead { max-width: 52ch; margin-top: 22px; font-size: 18px; line-height: 1.6; color: var(--muted); }
+.lp-ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.lp-hero__facts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 22px 0 0; padding: 0; list-style: none; font-size: 13px; letter-spacing: .6px; color: var(--muted); }
+.lp-hero__facts li::before { content: '✓'; margin-right: 6px; color: var(--green); }
+
+.lp-hero__media { position: relative; }
+.lp-poster {
+  margin: 0; aspect-ratio: 1 / 1; overflow: hidden;
+  border: 1px solid #6a3a22; border-radius: 3px;
+  background: #050302;
+  box-shadow: 0 30px 80px #000d;
+}
+.lp-poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lp-float {
+  position: absolute; display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 14px; background: #0b0806f2; border: 1px solid var(--line);
+  box-shadow: 0 14px 34px #000b; font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted);
+}
+.lp-float strong { font-size: 15px; letter-spacing: .4px; text-transform: none; color: var(--bone); }
+.lp-float--a { top: -22px; right: -18px; }
+.lp-float--b { top: -22px; left: -18px; border-color: #6fae2f88; }
+.lp-float--b strong { color: var(--green); }
+
+/* Strip fakta */
+.lp-strip { border-block: 1px solid #5a2a1866; background: #0b0806; }
+.lp-strip__grid { display: grid; grid-template-columns: repeat(4, 1fr); }
+.lp-stat { padding: 26px 20px; text-align: center; border-left: 1px solid #5a2a1833; }
+.lp-stat:first-child { border-left: 0; }
+.lp-stat strong { display: block; font: 400 38px/1 'Pirata One', serif; color: var(--green); }
+.lp-stat span { display: block; margin-top: 6px; font-size: 12px; letter-spacing: 1.6px; text-transform: uppercase; color: var(--muted); }
+
+/* Bagian umum */
+.lp-section { padding: 84px 0; }
+.lp-section--soft { background: linear-gradient(#0b0806, #070503); border-block: 1px solid #5a2a1833; }
+.lp-head { max-width: 640px; margin-bottom: 40px; }
+.lp-head__eyebrow { margin-bottom: 10px; font: 600 12px 'Oswald', sans-serif; letter-spacing: 2.4px; text-transform: uppercase; color: var(--amber); }
+.lp-head h2 { font: 400 clamp(32px, 4vw, 48px)/1.05 'Pirata One', serif; color: var(--bone); }
+.lp-head p { margin-top: 14px; font-size: 16px; color: var(--muted); }
+
+/* Kartu fitur */
+.lp-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.lp-card {
+  padding: 24px 22px; background: var(--panel); border: 1px solid #5a2a1866;
+  transition: border-color .15s, transform .15s;
+}
+.lp-card:hover { border-color: #6fae2fb3; transform: translateY(-2px); }
+.lp-card__icon { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 14px; border: 1px solid #6fae2f66; background: #12210a; color: var(--green); font: 600 15px 'Oswald', sans-serif; letter-spacing: .5px; }
+.lp-card h3 { margin-bottom: 8px; font: 600 19px 'Oswald', sans-serif; letter-spacing: .4px; color: var(--bone); }
+.lp-card p { font-size: 14px; line-height: 1.65; color: var(--muted); }
+.lp-card b { color: var(--bone); font-weight: 500; }
+
+/* Cara bermain */
+.lp-play { display: grid; grid-template-columns: .9fr 1.1fr; gap: 40px; align-items: start; }
+.lp-goal { font-size: 17px; line-height: 1.65; color: var(--bone); }
+.lp-goal b { color: var(--amber); font-weight: 600; }
+.lp-notes { margin: 18px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 15px; color: var(--muted); }
+.lp-notes b { color: var(--bone); font-weight: 500; }
+.lp-devices { display: grid; gap: 14px; }
+.lp-device { padding: 18px 20px; background: var(--panel); border: 1px solid #5a2a1866; }
+.lp-device h3 { margin-bottom: 12px; font: 600 13px 'Oswald', sans-serif; letter-spacing: 1.6px; text-transform: uppercase; color: var(--amber); }
+.lp-keys { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--muted); }
+#landing kbd {
+  display: inline-block; margin-right: 4px; padding: 2px 7px; border: 1px solid #6fae2f88; border-radius: 2px;
+  background: #12210a; color: var(--green); font: 600 12px 'Oswald', sans-serif; letter-spacing: .4px; white-space: nowrap;
+}
+html.touch .lp-device--touch { order: -1; }
+
+/* FAQ */
+.lp-faq { max-width: 780px; display: grid; gap: 10px; }
+.lp-faq details { background: var(--panel); border: 1px solid #5a2a1866; }
+.lp-faq details[open] { border-color: #6fae2f99; }
+.lp-faq summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 16px 20px; font: 500 17px 'Oswald', sans-serif; color: var(--bone); cursor: pointer; list-style: none;
+}
+.lp-faq summary::-webkit-details-marker { display: none; }
+.lp-faq summary::after { content: '+'; color: var(--green); font-size: 22px; line-height: 1; }
+.lp-faq details[open] summary::after { content: '–'; }
+.lp-faq details p { padding: 0 20px 18px; font-size: 15px; line-height: 1.65; color: var(--muted); }
+
+/* CTA penutup + footer */
+.lp-final { padding: 80px 0; text-align: center; background: radial-gradient(ellipse 60% 80% at 50% 100%, #2a1208, #070503 75%); border-top: 1px solid #5a2a1866; }
+.lp-final h2 { font: 400 clamp(34px, 4.6vw, 56px)/1.05 'Pirata One', serif; color: var(--green); text-shadow: 0 3px 0 #123300; }
+.lp-final p { margin: 14px auto 26px; max-width: 46ch; color: var(--muted); font-size: 16px; }
+.lp-footer { padding: 24px 0; border-top: 1px solid #5a2a1833; background: #050403; font-size: 13px; color: var(--muted); }
+.lp-footer__in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 24px; }
+.lp-footer a:hover { color: var(--green); }
+
+@media (min-width: 1100px) {
+  .lp-brand small { display: inline; margin-left: 6px; padding-left: 12px; border-left: 1px solid #5a2a18; }
+}
+@media (max-width: 980px) {
+  .lp-hero { padding: 48px 0 64px; }
+  .lp-hero__grid { grid-template-columns: 1fr; gap: 44px; }
+  .lp-hero__media { width: min(560px, 100%); margin-inline: auto; }
+  .lp-cards { grid-template-columns: repeat(2, 1fr); }
+  .lp-play { grid-template-columns: 1fr; gap: 28px; }
+}
+@media (max-width: 860px) {
+  .lp-nav, .lp-header__cta { display: none; }
+  .lp-menu { display: block; }
+}
+@media (max-width: 640px) {
+  .lp-wrap { width: calc(100% - 32px); }
+  .lp-header__in { height: 58px; }
+  .lp-hero h1 { font-size: clamp(38px, 12vw, 54px); }
+  .lp-lead { font-size: 16px; }
+  .lp-ctas .lp-btn { flex: 1 1 auto; }
+  .lp-float--a { top: -14px; right: -6px; }
+  .lp-float--b { top: -14px; left: -6px; }
+  .lp-float { padding: 8px 10px; font-size: 10px; }
+  .lp-float strong { font-size: 13px; }
+  .lp-strip__grid { grid-template-columns: repeat(2, 1fr); }
+  .lp-stat { padding: 18px 12px; border-left: 0; border-top: 1px solid #5a2a1833; }
+  .lp-stat:nth-child(-n+2) { border-top: 0; }
+  .lp-stat:nth-child(even) { border-left: 1px solid #5a2a1833; }
+  .lp-stat strong { font-size: 30px; }
+  .lp-section { padding: 56px 0; }
+  .lp-cards { grid-template-columns: 1fr; }
+  .lp-final { padding: 60px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #landing *, #landing *::before, #landing *::after { animation: none !important; transition: none !important; }
+}
